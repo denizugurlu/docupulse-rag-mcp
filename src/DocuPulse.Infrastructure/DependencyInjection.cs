@@ -1,0 +1,83 @@
+using Dapper;
+using DocuPulse.Application.Abstractions;
+using DocuPulse.Application.Options;
+using DocuPulse.Application.Security;
+using DocuPulse.Application.Services;
+using DocuPulse.Infrastructure.AI;
+using DocuPulse.Infrastructure.Parsing;
+using DocuPulse.Infrastructure.Persistence;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
+using Npgsql;
+using Pgvector;
+using Pgvector.Dapper;
+
+namespace DocuPulse.Infrastructure;
+
+public static class DependencyInjection
+{
+    private static int _dapperTypeHandlersRegistered;
+
+    public static IServiceCollection AddDocuPulseServices(
+        this IServiceCollection services,
+        IConfiguration configuration)
+    {
+        RegisterDapperTypeHandlersOnce();
+
+        // 1. Options (Fail-Fast ValidateOnStart)
+        services
+            .AddOptions<ChunkingOptions>()
+            .Bind(configuration.GetSection(ChunkingOptions.SectionName))
+            .ValidateDataAnnotations()
+            .ValidateOnStart();
+
+        services
+            .AddOptions<DatabaseOptions>()
+            .Bind(configuration.GetSection(DatabaseOptions.SectionName))
+            .ValidateDataAnnotations()
+            .ValidateOnStart();
+
+        // 2. AI & Embedding katmanı (Gemini <-> Ollama + Retry + Logging)
+        services.AddDocuPulseAi(configuration);
+        services.AddSingleton<IAiModelInfo, OptionsAiModelInfo>();
+
+        // 3. PostgreSQL + pgvector NpgsqlDataSource (bağlantı havuzu)
+        services.AddSingleton(sp =>
+        {
+            DatabaseOptions dbOptions = sp.GetRequiredService<IOptions<DatabaseOptions>>().Value;
+            var dataSourceBuilder = new NpgsqlDataSourceBuilder(dbOptions.ConnectionString);
+            dataSourceBuilder.UseVector();
+            return dataSourceBuilder.Build();
+        });
+
+        // 4. Persistence & Document Parsers
+        services.AddScoped<IDocumentRepository, DocumentRepository>();
+        services.AddSingleton<IDocumentParser, PdfPigDocumentParser>();
+        services.AddSingleton<IDocumentParser, MarkdownDocumentParser>();
+
+        // 5. Application Core Services
+        services.AddSingleton<DocumentUploadValidator>();
+        services.AddSingleton<ITextChunker>(sp =>
+            new RecursiveTextChunker(sp.GetRequiredService<IOptions<ChunkingOptions>>().Value));
+        services.AddScoped<DocumentIngestionService>();
+
+        return services;
+    }
+
+    private static void RegisterDapperTypeHandlersOnce()
+    {
+        if (Interlocked.Exchange(ref _dapperTypeHandlersRegistered, 1) == 0)
+        {
+            SqlMapper.AddTypeHandler(new VectorTypeHandler());
+        }
+    }
+
+    private sealed class OptionsAiModelInfo(IOptions<AiOptions> options) : IAiModelInfo
+    {
+        public string Provider => options.Value.Provider;
+        public string ChatModel => options.Value.ChatModel;
+        public string EmbeddingModel => options.Value.EmbeddingModel;
+        public int VectorDimensions => options.Value.VectorDimensions;
+    }
+}

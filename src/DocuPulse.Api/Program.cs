@@ -1,3 +1,5 @@
+using DocuPulse.Api.Endpoints;
+using DocuPulse.Infrastructure;
 using DocuPulse.Infrastructure.AI;
 using DocuPulse.Infrastructure.Configuration;
 using Microsoft.Extensions.AI;
@@ -8,8 +10,8 @@ EnvFileLoader.LoadIfPresent();
 
 WebApplicationBuilder builder = WebApplication.CreateBuilder(args);
 
-// Provider-agnostic AI & Embedding katmanını kaydet (ValidateOnStart ile fail-fast)
-builder.Services.AddDocuPulseAi(builder.Configuration);
+// Tüm AI, PostgreSQL pgvector, Parser, Chunker ve Ingestion servislerini tek merkezden kaydet
+builder.Services.AddDocuPulseServices(builder.Configuration);
 
 WebApplication app = builder.Build();
 
@@ -18,6 +20,8 @@ app.MapGet("/", () => Results.Ok(new
     service = "DocuPulse.Api",
     status = "running"
 }));
+
+app.MapDocumentEndpoints();
 
 // Yalnızca Development ortamında canlı Gemini/Ollama 768-dim bağlantı doğrulama ucu
 if (app.Environment.IsDevelopment())
