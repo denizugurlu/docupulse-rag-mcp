@@ -35,7 +35,6 @@ public static class ChatStreamEndpoints
         httpContext.Response.Headers.ContentType = "text/event-stream; charset=utf-8";
         httpContext.Response.Headers.CacheControl = "no-cache";
         httpContext.Response.Headers["X-Accel-Buffering"] = "no";
-        httpContext.Response.Headers["X-Cache"] = "MISS";
 
         string? traceId = Activity.Current?.TraceId.ToString();
         if (!string.IsNullOrEmpty(traceId))
@@ -45,7 +44,10 @@ public static class ChatStreamEndpoints
 
         try
         {
-            await foreach (RagStreamEvent streamEvent in ragOrchestrator.StreamAnswerAsync(request, cancellationToken))
+            await foreach (RagStreamEvent streamEvent in ragOrchestrator.StreamAnswerAsync(
+                request,
+                onCacheEvaluated: isHit => httpContext.Response.Headers["X-Cache"] = isHit ? "HIT" : "MISS",
+                cancellationToken: cancellationToken))
             {
                 await WriteSseEventAsync(httpContext.Response, streamEvent, cancellationToken);
             }

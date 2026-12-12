@@ -4,14 +4,17 @@ using DocuPulse.Application.Options;
 using DocuPulse.Application.Security;
 using DocuPulse.Application.Services;
 using DocuPulse.Infrastructure.AI;
+using DocuPulse.Infrastructure.Caching;
 using DocuPulse.Infrastructure.Parsing;
 using DocuPulse.Infrastructure.Persistence;
+using Microsoft.Extensions.AI;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using Npgsql;
 using Pgvector;
 using Pgvector.Dapper;
+using StackExchange.Redis;
 
 namespace DocuPulse.Infrastructure;
 
@@ -39,8 +42,20 @@ public static class DependencyInjection
             .ValidateOnStart();
 
         services
+            .AddOptions<SemanticCacheOptions>()
+            .Bind(configuration.GetSection(SemanticCacheOptions.SectionName))
+            .ValidateDataAnnotations()
+            .ValidateOnStart();
+
+        services
             .AddOptions<DatabaseOptions>()
             .Bind(configuration.GetSection(DatabaseOptions.SectionName))
+            .ValidateDataAnnotations()
+            .ValidateOnStart();
+
+        services
+            .AddOptions<RedisOptions>()
+            .Bind(configuration.GetSection(RedisOptions.SectionName))
             .ValidateDataAnnotations()
             .ValidateOnStart();
 
@@ -57,23 +72,39 @@ public static class DependencyInjection
             return dataSourceBuilder.Build();
         });
 
-        // 4. Persistence & Document Parsers
+        // 4. Redis 7 IConnectionMultiplexer & Semantic Cache
+        services.AddSingleton<IConnectionMultiplexer>(sp =>
+        {
+            RedisOptions redisOptions = sp.GetRequiredService<IOptions<RedisOptions>>().Value;
+            ConfigurationOptions config = ConfigurationOptions.Parse(redisOptions.ConnectionString);
+            config.AbortOnConnectFail = false;
+            return ConnectionMultiplexer.Connect(config);
+        });
+        services.AddSingleton<ISemanticCacheService, RedisSemanticCacheService>();
+
+        // 5. Persistence & Document Parsers
         services.AddScoped<IDocumentRepository, DocumentRepository>();
         services.AddScoped<IHybridSearchRepository, HybridSearchRepository>();
         services.AddSingleton<IDocumentParser, PdfPigDocumentParser>();
         services.AddSingleton<IDocumentParser, MarkdownDocumentParser>();
 
-        // 5. Application Core Services
+        // 6. Application Core Services
         services.AddSingleton<DocumentUploadValidator>();
         services.AddSingleton<ITextChunker>(sp =>
             new RecursiveTextChunker(sp.GetRequiredService<IOptions<ChunkingOptions>>().Value));
         services.AddScoped<DocumentIngestionService>();
         services.AddScoped(sp => new HybridSearchService(
-            sp.GetRequiredService<Microsoft.Extensions.AI.IEmbeddingGenerator<string, Microsoft.Extensions.AI.Embedding<float>>>(),
+            sp.GetRequiredService<IEmbeddingGenerator<string, Embedding<float>>>(),
             sp.GetRequiredService<IHybridSearchRepository>(),
             sp.GetRequiredService<IAiModelInfo>(),
             sp.GetRequiredService<IOptions<RetrievalOptions>>().Value));
-        services.AddScoped<RagOrchestratorService>();
+        services.AddScoped(sp => new RagOrchestratorService(
+            sp.GetRequiredService<IEmbeddingGenerator<string, Embedding<float>>>(),
+            sp.GetRequiredService<ISemanticCacheService>(),
+            sp.GetRequiredService<HybridSearchService>(),
+            sp.GetRequiredService<IChatClient>(),
+            sp.GetRequiredService<IAiModelInfo>(),
+            sp.GetRequiredService<IOptions<RetrievalOptions>>().Value));
 
         return services;
     }

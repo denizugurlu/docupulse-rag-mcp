@@ -17,6 +17,7 @@ public sealed class DocumentIngestionService
     private readonly ITextChunker _chunker;
     private readonly IEmbeddingGenerator<string, Embedding<float>> _embeddingGenerator;
     private readonly IDocumentRepository _documentRepository;
+    private readonly ISemanticCacheService _semanticCache;
     private readonly IAiModelInfo _modelInfo;
 
     public DocumentIngestionService(
@@ -25,6 +26,7 @@ public sealed class DocumentIngestionService
         ITextChunker chunker,
         IEmbeddingGenerator<string, Embedding<float>> embeddingGenerator,
         IDocumentRepository documentRepository,
+        ISemanticCacheService semanticCache,
         IAiModelInfo modelInfo)
     {
         _uploadValidator = uploadValidator;
@@ -32,6 +34,7 @@ public sealed class DocumentIngestionService
         _chunker = chunker;
         _embeddingGenerator = embeddingGenerator;
         _documentRepository = documentRepository;
+        _semanticCache = semanticCache;
         _modelInfo = modelInfo;
     }
 
@@ -165,6 +168,9 @@ public sealed class DocumentIngestionService
 
         await _documentRepository.SaveWithChunksAsync(document, domainChunks, cancellationToken);
 
+        // 9. Bilgi tabanı güncellendi -> Redis Semantic Cache versiyonunu artır (bayat yanıtları önle)
+        await _semanticCache.InvalidateAsync(cancellationToken);
+
         return ToResponse(document, alreadyExists: false);
     }
 
@@ -192,6 +198,9 @@ public sealed class DocumentIngestionService
         {
             return Result.Failure(Error.NotFound("Document.NotFound", $"'{id}' kimlikli doküman bulunamadı."));
         }
+
+        // Silinen dokümana ait yanıtlar önbellekten dönmesin diye cache versiyonunu artır
+        await _semanticCache.InvalidateAsync(cancellationToken);
 
         return Result.Success();
     }
