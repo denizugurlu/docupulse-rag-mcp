@@ -33,6 +33,12 @@ public static class DependencyInjection
             .ValidateOnStart();
 
         services
+            .AddOptions<RetrievalOptions>()
+            .Bind(configuration.GetSection(RetrievalOptions.SectionName))
+            .ValidateDataAnnotations()
+            .ValidateOnStart();
+
+        services
             .AddOptions<DatabaseOptions>()
             .Bind(configuration.GetSection(DatabaseOptions.SectionName))
             .ValidateDataAnnotations()
@@ -53,6 +59,7 @@ public static class DependencyInjection
 
         // 4. Persistence & Document Parsers
         services.AddScoped<IDocumentRepository, DocumentRepository>();
+        services.AddScoped<IHybridSearchRepository, HybridSearchRepository>();
         services.AddSingleton<IDocumentParser, PdfPigDocumentParser>();
         services.AddSingleton<IDocumentParser, MarkdownDocumentParser>();
 
@@ -61,6 +68,11 @@ public static class DependencyInjection
         services.AddSingleton<ITextChunker>(sp =>
             new RecursiveTextChunker(sp.GetRequiredService<IOptions<ChunkingOptions>>().Value));
         services.AddScoped<DocumentIngestionService>();
+        services.AddScoped(sp => new HybridSearchService(
+            sp.GetRequiredService<Microsoft.Extensions.AI.IEmbeddingGenerator<string, Microsoft.Extensions.AI.Embedding<float>>>(),
+            sp.GetRequiredService<IHybridSearchRepository>(),
+            sp.GetRequiredService<IAiModelInfo>(),
+            sp.GetRequiredService<IOptions<RetrievalOptions>>().Value));
 
         return services;
     }

@@ -185,6 +185,17 @@ Her seferinde tek bir küçük, anlaşılabilir ve test edilebilir görevi ele a
 
 Bir dosyayı açıklamayı bitirmeden ilgisiz başka dosyaların kodlarını yığma.
 
+### Sabit Dosya Oluşturma Sırası (Build-Then-Use — Karışıklığı Önleme Kuralı)
+
+Her yeni özellikte katmanlar arasında ileri-geri zıplamadan, kafa karışıklığını sıfırlamak için daima şu **6 basamaklı sabit sırayı** izle ve her dosyanın tepesinde hangi basamakta olduğumuzu etiketle (ör. `[Basamak 3/6 — Infrastructure]`):
+
+1. **[1/6] Ayar & DTO (`Application/Options` & `Application/Contracts`):** Özelliğin ayarları ve giriş/çıkış veri modelleri *(yeni bir tablo/varlık gerekiyorsa bunun hemen öncesinde `Domain` yazılır)*.
+2. **[2/6] Sözleşme / Interface (`Application/Abstractions`):** Dış dünyadan (PostgreSQL, Redis, AI vb.) ne istediğimizin imzası.
+3. **[3/6] Sözleşmenin İçi (`Infrastructure`):** Az önce yazılan interface'in gerçek uygulamasını hemen doldur ki sözleşme havada kalmasın.
+4. **[4/6] Kullanan Beyin (`Application/Services`):** Artık içi hazır olan sözleşmeyi kullanan iş akışı / orkestratör servisini yaz.
+5. **[5/6] Kablolama / DI (`Infrastructure/DependencyInjection.cs`):** Hem altyapı uygulamasını hem servisi tek seferde DI konteynerine kaydet.
+6. **[6/6] Dış Kapı & Test (`Api/Endpoints` veya `McpServer` + `Program.cs` + Testler):** Özelliği dış dünyaya aç ve offline/canlı testlerle doğrula.
+
 Bir aşama tamamlanmadan sonraki aşamaya otomatik geçme. Benim komutları çalıştırmamı, kodu yerleştirmemi ve sonucu doğrulamamı bekle.
 
 Bir hata çıkarsa doğrudan düzeltilmiş kodu fırlatma. Önce hatanın **kök nedenini**, nasıl **teşhis edildiğini** (hangi log, stack trace, HTTP kodu, `psql`/`redis-cli` çıktısı veya Aspire trace'ine bakıldığını) ve olası çözümleri öğret. Ardından düzeltilecek dosyanın tam yeni içeriğini sun ve kendim uygulamamı sağla.
