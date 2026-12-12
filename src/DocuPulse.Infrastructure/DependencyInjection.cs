@@ -73,6 +73,7 @@ public static class DependencyInjection
             sp.GetRequiredService<IHybridSearchRepository>(),
             sp.GetRequiredService<IAiModelInfo>(),
             sp.GetRequiredService<IOptions<RetrievalOptions>>().Value));
+        services.AddScoped<RagOrchestratorService>();
 
         return services;
     }

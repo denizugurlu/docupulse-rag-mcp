@@ -10,7 +10,7 @@ EnvFileLoader.LoadIfPresent();
 
 WebApplicationBuilder builder = WebApplication.CreateBuilder(args);
 
-// Tüm AI, PostgreSQL pgvector, Parser, Chunker, Ingestion ve Hybrid Search servislerini kaydet
+// Tüm AI, PostgreSQL pgvector, Parser, Chunker, Ingestion, Search ve RAG servislerini kaydet
 builder.Services.AddDocuPulseServices(builder.Configuration);
 
 WebApplication app = builder.Build();
@@ -23,6 +23,7 @@ app.MapGet("/", () => Results.Ok(new
 
 app.MapDocumentEndpoints();
 app.MapSearchEndpoints();
+app.MapChatStreamEndpoints();
 
 // Yalnızca Development ortamında canlı Gemini/Ollama 768-dim bağlantı doğrulama ucu
 if (app.Environment.IsDevelopment())
