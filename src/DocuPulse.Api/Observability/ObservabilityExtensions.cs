@@ -52,6 +52,7 @@ public static class ObservabilityExtensions
                     .AddOtlpExporter();
             });
 
+        builder.Logging.ClearProviders();
         builder.Logging.AddOpenTelemetry(logging =>
         {
             logging.IncludeFormattedMessage = true;

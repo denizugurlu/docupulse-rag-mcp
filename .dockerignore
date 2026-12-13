@@ -1,0 +1,16 @@
+**/.git
+**/.vs
+**/.vscode
+**/.idea
+**/bin
+**/obj
+**/out
+**/publish
+**/TestResults
+.env
+.env.*
+docs/
+evals/
+tests/
+*.md
+docker-compose*.yml

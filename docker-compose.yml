@@ -51,6 +51,35 @@ services:
       - "18888:18888" # Web UI (http://localhost:18888)
       - "18889:18889" # OTLP gRPC alıcısı (OpenTelemetry)
 
+  api:
+    build:
+      context: .
+      dockerfile: src/DocuPulse.Api/Dockerfile
+    container_name: docupulse-api
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      aspire-dashboard:
+        condition: service_started
+    environment:
+      ASPNETCORE_ENVIRONMENT: Production
+      Database__ConnectionString: Host=postgres;Port=5432;Database=${POSTGRES_DB:-docupulse};Username=${POSTGRES_USER:-docupulse_app};Password=${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set in .env}
+      Redis__ConnectionString: redis:6379,password=${REDIS_PASSWORD:?REDIS_PASSWORD must be set in .env}
+      AI__Provider: ${AI__Provider:-Gemini}
+      AI__GeminiApiKey: ${AI__GeminiApiKey:-}
+      AI__ChatModel: ${AI__ChatModel:-gemini-3.5-flash-lite}
+      AI__EmbeddingModel: ${AI__EmbeddingModel:-gemini-embedding-001}
+      AI__VectorDimensions: ${AI__VectorDimensions:-768}
+      AI__OllamaEndpoint: http://ollama:11434
+      Security__WriteApiKey: ${Security__WriteApiKey:-}
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://aspire-dashboard:18889
+      OTEL_SERVICE_NAME: DocuPulse.Api
+    ports:
+      - "8080:8080"
+
   ollama:
     image: ollama/ollama:latest
     container_name: docupulse-ollama
