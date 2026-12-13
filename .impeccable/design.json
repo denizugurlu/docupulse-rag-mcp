@@ -1,0 +1,128 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-13T19:25:00Z",
+  "title": "Design System: DocuPulse Reading Room",
+  "extensions": {
+    "colorMeta": {
+      "slate-ink": {
+        "role": "primary",
+        "displayName": "Deep Slate Ink",
+        "canonical": "#22303c",
+        "tonalRamp": ["#111920", "#16212b", "#22303c", "#354654", "#4c5a66", "#5a6772", "#9aa5ae", "#dce1e5"]
+      },
+      "leaf-citation": {
+        "role": "primary",
+        "displayName": "Leaf Citation Green",
+        "canonical": "#2d6a4f",
+        "tonalRamp": ["#163829", "#1e4936", "#245540", "#2d6a4f", "#458569", "#74ad93", "#c5dfd0", "#eaf3ee"]
+      },
+      "warm-stone-canvas": {
+        "role": "neutral",
+        "displayName": "Warm Stone Canvas",
+        "canonical": "#f6f5f1",
+        "tonalRamp": ["#3a3832", "#625e55", "#8c877c", "#b4afa1", "#d4d0c5", "#e5e2d9", "#efede6", "#f6f5f1"]
+      },
+      "crimson-refusal": {
+        "role": "secondary",
+        "displayName": "Muted Crimson",
+        "canonical": "#9b2c2c",
+        "tonalRamp": ["#4c1313", "#6d1c1c", "#7d2020", "#9b2c2c", "#be4d4d", "#d88989", "#ecc8c8", "#fcf3f3"]
+      },
+      "ochre-cache": {
+        "role": "secondary",
+        "displayName": "Warm Ochre",
+        "canonical": "#8c5a18",
+        "tonalRamp": ["#452b09", "#633f10", "#8c5a18", "#ad7427", "#cb974d", "#ddb67f", "#e9d5b3", "#fbf5ea"]
+      }
+    },
+    "typographyMeta": {
+      "headline": { "displayName": "Headline", "purpose": "Empty Reading Room opening title." },
+      "title": { "displayName": "Title", "purpose": "Brand wordmark and drawer header." },
+      "body": { "displayName": "Body", "purpose": "Streamed grounded answers and questions at 68ch." },
+      "label": { "displayName": "Label", "purpose": "Section labels, chips, and compact controls." },
+      "data": { "displayName": "Data", "purpose": "Tabular measurements, RRF scores, tokens, and Trace IDs." }
+    },
+    "shadows": [
+      { "name": "drawer", "value": "-8px 0 28px rgba(34, 48, 60, 0.08)", "purpose": "Right-hand Technical Inspector slide-over drawer." },
+      { "name": "toast", "value": "0 8px 24px rgba(34, 48, 60, 0.14)", "purpose": "Transient feedback toasts." }
+    ],
+    "motion": [
+      { "name": "ease-out-expo", "value": "cubic-bezier(0.22, 1, 0.36, 1)", "purpose": "Drawer slide and micro-interaction easing." },
+      { "name": "dur-fast", "value": "150ms", "purpose": "Hover, focus, and state color transitions." },
+      { "name": "dur-smooth", "value": "220ms", "purpose": "Off-canvas rail and Technical Inspector drawer transitions." }
+    ],
+    "breakpoints": [
+      { "name": "mobile", "value": "860px" }
+    ]
+  },
+  "components": [
+    {
+      "name": "Primary Button",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "Primary action for sending a question or indexing a staged file.",
+      "html": "<button class=\"ds-btn-primary\" type=\"button\">Sor</button>",
+      "css": ".ds-btn-primary { display: inline-flex; align-items: center; gap: 6px; padding: 6px 11px; border: 1px solid transparent; border-radius: 8px; background: #22303c; color: #ffffff; font-family: 'Source Sans 3', sans-serif; font-size: 0.75rem; font-weight: 500; cursor: pointer; transition: background-color 150ms ease; } .ds-btn-primary:hover { background: #16212b; } .ds-btn-primary:focus-visible { outline: 2px solid #2d6a4f; outline-offset: 2px; }"
+    },
+    {
+      "name": "Quiet Button",
+      "kind": "button",
+      "refersTo": "button-quiet",
+      "description": "Secondary action for opening Teknik Müfettiş or saving optional API key.",
+      "html": "<button class=\"ds-btn-quiet\" type=\"button\">Teknik Müfettiş</button>",
+      "css": ".ds-btn-quiet { display: inline-flex; align-items: center; gap: 6px; padding: 6px 11px; border: 1px solid #d4d0c5; border-radius: 8px; background: #ffffff; color: #22303c; font-family: 'Source Sans 3', sans-serif; font-size: 0.75rem; font-weight: 500; cursor: pointer; transition: background-color 150ms ease; } .ds-btn-quiet:hover { background: #efede6; } .ds-btn-quiet:focus-visible { outline: 2px solid #2d6a4f; outline-offset: 2px; }"
+    },
+    {
+      "name": "Interactive Citation Chip",
+      "kind": "chip",
+      "refersTo": "source-chip",
+      "description": "Expandable provenance pill anchored below grounded answers.",
+      "html": "<button class=\"ds-source-chip\" type=\"button\" aria-expanded=\"false\"><span class=\"ds-source-file\">api_error_codes.md</span><span class=\"ds-source-loc\">ERR-4092</span></button>",
+      "css": ".ds-source-chip { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 999px; background: #f6f5f1; border: 1px solid #e5e2d9; color: #22303c; font-family: 'Source Sans 3', sans-serif; font-size: 0.75rem; cursor: pointer; transition: background-color 150ms ease, border-color 150ms ease; } .ds-source-chip:hover { background: #eaf3ee; border-color: #c5dfd0; } .ds-source-file { font-weight: 600; color: #2d6a4f; } .ds-source-loc { color: #4c5a66; }"
+    },
+    {
+      "name": "Grounded Answer Sheet",
+      "kind": "card",
+      "refersTo": "answer-sheet",
+      "description": "Calm white sheet hosting streamed answers, citations, and progressive technical details.",
+      "html": "<article class=\"ds-answer-sheet\"><p class=\"ds-answer-text\">Yeni bir doküman eklendiğinde önbellek sürümü artırılır.</p></article>",
+      "css": ".ds-answer-sheet { background: #ffffff; border: 1px solid #e5e2d9; border-radius: 12px; padding: 22px 26px 18px 26px; font-family: 'Source Sans 3', sans-serif; color: #22303c; line-height: 1.68; } .ds-answer-text { margin: 0; }"
+    },
+    {
+      "name": "Writing Composer",
+      "kind": "input",
+      "refersTo": "composer",
+      "description": "Bottom grounded question input with slate-green focus ring.",
+      "html": "<div class=\"ds-composer\"><input class=\"ds-composer-input\" type=\"text\" placeholder=\"Dokümanların hakkında bir soru yaz...\" /></div>",
+      "css": ".ds-composer { background: #ffffff; border: 1px solid #d4d0c5; border-radius: 12px; padding: 12px 14px; transition: border-color 150ms ease; } .ds-composer:focus-within { border-color: #2d6a4f; outline: 2px solid #2d6a4f; outline-offset: 1px; } .ds-composer-input { width: 100%; border: 0; background: transparent; color: #22303c; font-family: 'Source Sans 3', sans-serif; font-size: 1rem; outline: none; }"
+    }
+  ],
+  "narrative": {
+    "northStar": "Sakin Okuma Odası (The Quiet Reading Room)",
+    "overview": "DocuPulse is a calm, daytime-first study and document Q&A workbench designed for reading long grounded answers without telemetry fatigue. Warm stone paper tones separate the persistent library rail from the centered reading stream, while crisp white sheets frame streamed assistant responses and the writing composer. Engineering telemetry remains one click away behind progressive disclosure so the default workspace stays serene and immediately usable.",
+    "keyCharacteristics": [
+      "Warm stone paper canvas paired with pure white reading sheets and hairline stone borders.",
+      "Collapsible left Library Rail (280px) with inline drag-and-drop upload and borderless document rows.",
+      "Centered 68ch reading measure with clickable leaf-green citation chips that expand inline.",
+      "Clear, honest semantic boundaries: leaf green for grounded citations, muted crimson for evidence-absent refusals, and warm ochre for semantic cache or duplicate SHA-256 notices."
+    ],
+    "rules": [
+      { "name": "The Provenance Color Rule", "body": "Accent colors never decorate chrome. Leaf green belongs exclusively to grounded sources and active scope, crimson to refusals and errors, and warm ochre to cache or duplicate state.", "section": "colors" },
+      { "name": "The Tinted-Metadata Rule", "body": "Secondary text resting on a tinted surface shifts to a dark shade of that surface's hue rather than neutral gray.", "section": "colors" },
+      { "name": "The Data-Only Mono Rule", "body": "Monospace never acts as a decorative tech label; it renders only measurements, identifiers, scores, and inline code.", "section": "typography" },
+      { "name": "The Single-Boundary Rule", "body": "Never pair a border with a drop shadow on the same resting container. Reading sheets and inputs use 1px borders; overlays use shadows.", "section": "elevation" }
+    ],
+    "dos": [
+      "Do keep the default Reading Room focused on uploading, reading, and citing—place raw RRF/Cosine/FTS scores and system controls inside Teknik Müfettiş or Teknik detaylar.",
+      "Do escape all backend, document, and streamed LLM content before DOM insertion to prevent XSS.",
+      "Do use transform and opacity for transitions and honor prefers-reduced-motion.",
+      "Do keep keyboard focus visible and synchronize inert on background regions when slide-over overlays open."
+    ],
+    "donts": [
+      "Don't place kickers or eyebrows above headings.",
+      "Don't nest bordered cards inside other bordered panels.",
+      "Don't use emojis as UI icons, gradient text, glassmorphism, or decorative border-left stripes wider than 1px.",
+      "Don't expose raw vector scores or telemetry badges directly in the primary reading stream when the user hasn't expanded technical details."
+    ]
+  }
+}

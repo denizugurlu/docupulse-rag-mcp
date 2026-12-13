@@ -1,0 +1,287 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>DocuPulse — Bilgi Tabanı</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500&family=Source+Sans+3:ital,wght@0,400;0,500;0,600;1,400&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <div id="appShell" class="app-shell">
+    <!-- Mobile backdrop when library rail opens on narrow viewports -->
+    <div id="railBackdrop" class="backdrop hidden" aria-hidden="true"></div>
+
+    <!-- Collapsible Left Library Rail -->
+    <aside id="libraryRail" class="library-rail" aria-label="Doküman Kütüphanesi">
+      <div class="rail-header">
+        <div class="brand">
+          <span class="brand-mark" aria-hidden="true">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
+              <polyline points="14 2 14 8 20 8"></polyline>
+              <polyline points="8 15 10 15 11.5 12 13 17 14.5 15 16 15"></polyline>
+            </svg>
+          </span>
+          <span class="brand-name">DocuPulse</span>
+        </div>
+
+        <button id="collapseRailBtn" class="icon-btn" type="button" title="Kütüphaneyi gizle" aria-label="Kütüphaneyi gizle">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="3" y="3" width="18" height="18" rx="2"></rect>
+            <line x1="9" y1="3" x2="9" y2="21"></line>
+            <polyline points="15 15 12 12 15 9"></polyline>
+          </svg>
+        </button>
+      </div>
+
+      <!-- Compact Inline Upload Zone -->
+      <div class="rail-upload">
+        <form id="uploadForm">
+          <label id="dropZone" class="upload-trigger" for="fileInput">
+            <input id="fileInput" class="sr-only" type="file" accept=".pdf,.md,application/pdf,text/markdown" />
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+              <polyline points="17 8 12 3 7 8"></polyline>
+              <line x1="12" y1="3" x2="12" y2="15"></line>
+            </svg>
+            <span id="dropZoneLabel">Belge ekle (PDF / MD)</span>
+          </label>
+
+          <!-- Progressive disclosure: only opens once a file is chosen or dropped -->
+          <div id="uploadConfirm" class="upload-confirm hidden">
+            <div class="upload-file-row">
+              <span id="selectedFileName" class="upload-file-name"></span>
+              <span id="selectedFileSize" class="upload-file-size"></span>
+            </div>
+            <input id="tagsInput" class="input input-compact" type="text" placeholder="Etiketler (opsiyonel, ör. ders, runbook)" aria-label="Doküman etiketleri" />
+            <div class="upload-confirm-actions">
+              <button id="cancelUploadBtn" class="btn btn-ghost btn-sm" type="button">Vazgeç</button>
+              <button id="uploadBtn" class="btn btn-primary btn-sm" type="submit">
+                <span id="uploadBtnText">İndeksle</span>
+              </button>
+            </div>
+          </div>
+
+          <div id="uploadFeedback" class="inline-notice hidden" role="status"></div>
+        </form>
+      </div>
+
+      <!-- Borderless Document Shelf -->
+      <div class="rail-section-head">
+        <h2 class="rail-heading">Kütüphane</h2>
+        <span id="docsCountLabel" class="rail-count">0 belge</span>
+      </div>
+
+      <div id="documentsList" class="doc-list" role="list">
+        <div class="doc-skeleton" aria-hidden="true"></div>
+        <div class="doc-skeleton" aria-hidden="true"></div>
+        <div class="doc-skeleton" aria-hidden="true"></div>
+      </div>
+
+      <!-- Quiet Rail Footer -->
+      <footer class="rail-footer">
+        <button id="healthBtn" class="health-line" type="button" title="Veritabanı ve önbellek durumunu yenile">
+          <span id="healthDot" class="status-dot status-pending"></span>
+          <span id="healthText">Bağlanıyor...</span>
+        </button>
+        <span class="mcp-note">MCP ile ortak kütüphane</span>
+      </footer>
+    </aside>
+
+    <!-- Main Reading Room Surface -->
+    <div class="reading-room">
+      <header class="room-header">
+        <div class="room-header-left">
+          <button id="expandRailBtn" class="icon-btn rail-expand-btn" type="button" title="Kütüphaneyi göster" aria-label="Kütüphaneyi göster">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+              <rect x="3" y="3" width="18" height="18" rx="2"></rect>
+              <line x1="9" y1="3" x2="9" y2="21"></line>
+            </svg>
+          </button>
+
+          <div id="scopeIndicator" class="scope-bar">
+            <span id="scopeText" class="scope-text">Tüm belgeler</span>
+            <button id="clearScopeBtn" class="scope-clear hidden" type="button" title="Filtreyi kaldır" aria-label="Belge filtresini kaldır">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <line x1="18" y1="6" x2="6" y2="18"></line>
+                <line x1="6" y1="6" x2="18" y2="18"></line>
+              </svg>
+            </button>
+          </div>
+
+          <span id="activeTagBadge" class="tag-filter-pill hidden"></span>
+        </div>
+
+        <div class="room-header-right">
+          <button id="headerHealthBtn" class="header-health-btn" type="button" title="Sistem durumu (yenilemek için tıkla)" aria-label="Sistem durumunu yenile">
+            <span id="headerHealthDot" class="status-dot status-pending"></span>
+          </button>
+          <button id="newChatBtn" class="btn btn-ghost btn-sm hidden" type="button">Yeni sohbet</button>
+          <button id="openInspectorBtn" class="btn btn-quiet btn-sm" type="button" aria-haspopup="dialog" aria-controls="inspectorDrawer">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+              <line x1="4" y1="21" x2="4" y2="14"></line>
+              <line x1="4" y1="10" x2="4" y2="3"></line>
+              <line x1="12" y1="21" x2="12" y2="12"></line>
+              <line x1="12" y1="8" x2="12" y2="3"></line>
+              <line x1="20" y1="21" x2="20" y2="16"></line>
+              <line x1="20" y1="12" x2="20" y2="3"></line>
+              <line x1="1" y1="14" x2="7" y2="14"></line>
+              <line x1="9" y1="8" x2="15" y2="8"></line>
+              <line x1="17" y1="16" x2="23" y2="16"></line>
+            </svg>
+            <span>Teknik Müfettiş</span>
+          </button>
+        </div>
+      </header>
+
+      <!-- Centered 68ch Conversation Canvas -->
+      <main id="chatStream" class="chat-stream">
+        <div id="emptyState" class="empty-room">
+          <h1 class="empty-heading">Belgelerine sor.</h1>
+          <p class="empty-copy">
+            Yüklediğin PDF ve Markdown dosyalarından kaynaklı yanıt al. Dokümanlarda olmayan bir bilgi sorulduğunda DocuPulse tahmin yürütmez; açıkça bulunamadığını bildirir.
+          </p>
+
+          <div class="prompt-suggestions" aria-label="Örnek sorular">
+            <button class="suggestion-row" type="button" data-prompt="Yeni bir doküman eklendiğinde Redis semantic cache nasıl temizlenir?">
+              <span class="suggestion-text">Yeni bir doküman eklendiğinde Redis semantic cache nasıl temizlenir?</span>
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <line x1="5" y1="12" x2="19" y2="12"></line>
+                <polyline points="12 5 19 12 12 19"></polyline>
+              </svg>
+            </button>
+            <button class="suggestion-row" type="button" data-prompt="MCP sunucusunda stdout temizliği neden kritik?">
+              <span class="suggestion-text">MCP sunucusunda stdout temizliği neden kritik?</span>
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <line x1="5" y1="12" x2="19" y2="12"></line>
+                <polyline points="12 5 19 12 12 19"></polyline>
+              </svg>
+            </button>
+            <button class="suggestion-row" type="button" data-prompt="Mars yüzeyinde şu an kaç tane kafe bulunmaktadır?">
+              <span class="suggestion-text">Mars yüzeyinde şu an kaç tane kafe bulunmaktadır?</span>
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <line x1="5" y1="12" x2="19" y2="12"></line>
+                <polyline points="12 5 19 12 12 19"></polyline>
+              </svg>
+            </button>
+          </div>
+        </div>
+
+        <div id="messageList" class="message-list" aria-live="polite"></div>
+      </main>
+
+      <!-- Grounded Writing Composer -->
+      <div class="composer-shell">
+        <form id="chatForm" class="composer-form">
+          <textarea
+            id="chatInput"
+            class="composer-input"
+            rows="1"
+            placeholder="Dokümanların hakkında bir soru yaz..."
+            aria-label="Soru yaz"
+          ></textarea>
+
+          <div class="composer-footer">
+            <span id="composerHint" class="composer-hint">Enter ile gönder · Shift+Enter yeni satır</span>
+            <div class="composer-buttons">
+              <button id="stopBtn" class="btn btn-quiet btn-sm hidden" type="button">Durdur</button>
+              <button id="sendBtn" class="btn btn-primary btn-sm" type="submit">
+                <span>Sor</span>
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <line x1="12" y1="19" x2="12" y2="5"></line>
+                  <polyline points="5 12 12 5 19 12"></polyline>
+                </svg>
+              </button>
+            </div>
+          </div>
+        </form>
+      </div>
+    </div>
+  </div>
+
+  <!-- On-Demand Slide-Over Technical Inspector Drawer -->
+  <div id="inspectorBackdrop" class="backdrop hidden" aria-hidden="true"></div>
+  <aside id="inspectorDrawer" class="inspector-drawer" role="dialog" aria-modal="true" aria-labelledby="inspectorTitle" aria-hidden="true">
+    <div class="drawer-header">
+      <h2 id="inspectorTitle" class="drawer-title">Teknik Müfettiş</h2>
+      <button id="closeInspectorBtn" class="icon-btn" type="button" title="Kapat (Esc)" aria-label="Teknik Müfettişi kapat">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+          <line x1="18" y1="6" x2="6" y2="18"></line>
+          <line x1="6" y1="6" x2="18" y2="18"></line>
+        </svg>
+      </button>
+    </div>
+
+    <div class="drawer-body">
+      <!-- Section 1: Query Scope & Tuning -->
+      <section class="drawer-section">
+        <h3 class="drawer-section-title">Sorgu Ayarları</h3>
+        <div class="drawer-grid">
+          <label class="field">
+            <span class="field-label">Getirilecek parça (Top-K)</span>
+            <select id="topKSelect" class="input">
+              <option value="3">3 parça</option>
+              <option value="5" selected>5 parça (varsayılan)</option>
+              <option value="8">8 parça</option>
+              <option value="10">10 parça</option>
+            </select>
+          </label>
+          <label class="field">
+            <span class="field-label">Etiket filtresi</span>
+            <input id="tagFilterInput" class="input" type="text" placeholder="ör. architecture" />
+          </label>
+        </div>
+      </section>
+
+      <!-- Section 2: Direct Hybrid Search (pgvector + FTS + RRF) -->
+      <section class="drawer-section">
+        <h3 class="drawer-section-title">Hibrit Arama Testi (LLM'siz)</h3>
+        <p class="drawer-desc">
+          Doğrudan PostgreSQL pgvector (Cosine) ve Full-Text Search (tsvector) sonuçlarının RRF birleşimini incele.
+        </p>
+
+        <form id="searchForm" class="inspector-search-form">
+          <input id="searchInput" class="input" type="text" placeholder="Hata kodu (ERR-4092) veya cümle..." aria-label="Hibrit arama sorgusu" />
+          <button id="searchBtn" class="btn btn-primary btn-sm" type="submit">Ara</button>
+        </form>
+
+        <div id="searchMeta" class="inspector-meta hidden"></div>
+        <div id="searchResults" class="inspector-results"></div>
+      </section>
+
+      <!-- Section 3: System Health, Aspire & Optional Write Key -->
+      <section class="drawer-section">
+        <h3 class="drawer-section-title">Altyapı ve Güvenlik</h3>
+
+        <div id="healthDetails" class="health-details">Durum kontrol ediliyor...</div>
+
+        <div class="drawer-links">
+          <a class="btn btn-quiet btn-sm" href="http://localhost:18888" target="_blank" rel="noopener noreferrer">
+            <span>Aspire Dashboard'u Aç</span>
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"></path>
+              <polyline points="15 3 21 3 21 9"></polyline>
+              <line x1="10" y1="14" x2="21" y2="3"></line>
+            </svg>
+          </a>
+        </div>
+
+        <label class="field api-key-field">
+          <span class="field-label">Opsiyonel X-Api-Key (yazma/silme koruması aktifse)</span>
+          <div class="inline-field-row">
+            <input id="apiKeyInput" class="input" type="password" placeholder="Varsayılan modda boş kalabilir" autocomplete="off" />
+            <button id="apiKeySaveBtn" class="btn btn-quiet btn-sm" type="button">Kaydet</button>
+          </div>
+        </label>
+      </section>
+    </div>
+  </aside>
+
+  <div id="toastStack" class="toast-stack" aria-live="polite"></div>
+
+  <script src="/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,281 @@
+{
+  "title": "DocuPulse için görsel dünyanı seç",
+  "question": "Günlük sade okuma ve soru-cevap odağına göre hazırlanan yönlerden birini seçebilir, alternatiflere bakabilir veya yeniden dağıtabilirsin.",
+  "options": [
+    {
+      "id": "assigned",
+      "label": "Arşiv Okuma Masası (Reference Folio)",
+      "kicker": "THE ROLL",
+      "lineage": "İsviçre ızgaralı üniversite referans masaları & Vitsoe sakin çalışma sistemleri",
+      "thesis": "Kenar çubuğu gürültüsünü kaldıran, üstte doküman rafı ve ortada tek bir sakin okuma sayfası sunan günlük bilgi masası.",
+      "palette": [
+        "#f4f5f4",
+        "#ffffff",
+        "#1c382e",
+        "#b85d19"
+      ],
+      "materials": [
+        "mat tebeşir zemin",
+        "1px grafit çizgiler",
+        "orman mürekkebi",
+        "sıcak okr vurgu"
+      ],
+      "viewport": "Üstte sade doküman rafı (belge pill'leri + tek tıkla Belge Ekle çekmecesi), ortada 68ch sakin sohbet ve kaynak kartları, sağ üstte isteğe bağlı Teknik Müfettiş çekmecesi.",
+      "risk": "Geleneksel sol menülü chat uygulamalarına alışık kullanıcı ilk saniyede üst doküman rafını yeni bulabilir.",
+      "raised": [
+        {
+          "from": "operate-c-emission-line-rail",
+          "raise": "Kaynaklı yanıt, önbellek ve kanıt yok (refusal) durumları renk cümbüşü yerine net çizgi geometrisiyle (düz, kesikli, çift çizgi) ayrılır."
+        },
+        {
+          "from": "japanese-high-density-web",
+          "raise": "İsteğe bağlı Teknik Müfettiş çekmecesi açıldığında Cosine, FTS, RRF, token ve TraceId sıfır boşluk israfıyla ince bir ızgarada hizalanır."
+        },
+        {
+          "from": "vernacular-ephemera-jet-age-ticket-wallet",
+          "raise": "Önbellek isabeti (ÖNBELLEK) ve kanıt yok (KANIT YOK) sınırları tek bakışta okunan sade tipografik damgalarla netleşir."
+        },
+        {
+          "from": "brand-identity-canon-saville-catalog-sleeve",
+          "raise": "Geniş sakin kenar boşlukları korunur; hiçbir bilgi ekranda iki kez etiketlenmez."
+        }
+      ],
+      "comp": ".impeccable/mocks/decision/assigned.png",
+      "wireframe": {
+        "cols": 12,
+        "rows": 10,
+        "regions": [
+          { "label": "üst bar + durum + teknik çekmece", "x": 0, "y": 0, "w": 12, "h": 1 },
+          { "label": "doküman rafı + belge ekle", "x": 1, "y": 1, "w": 10, "h": 1, "accent": true },
+          { "label": "sakin 68ch okuma & kaynaklı sohbet akışı", "x": 2, "y": 2, "w": 8, "h": 6 },
+          { "label": "soru yazma alanı (Enter ile gönder)", "x": 2, "y": 8, "w": 8, "h": 2, "accent": true }
+        ]
+      }
+    },
+    {
+      "id": "model-pick",
+      "label": "Sakin Okuma Odası (Reading Room)",
+      "kicker": "IMPECCABLE’S PICK",
+      "lineage": "iA Writer ve sakin masaüstü not/okuma araçları",
+      "thesis": "Sıcak taş rengi zemin üzerinde ince, katlanabilir bir kütüphane şeridi ve odaklanmış bir sohbet sütunu.",
+      "palette": [
+        "#f6f5f1",
+        "#ffffff",
+        "#22303c",
+        "#2d6a4f"
+      ],
+      "materials": [
+        "sıcak taş kağıt",
+        "ince kütüphane çekmecesi",
+        "yaprak yeşili kaynak rozeti"
+      ],
+      "viewport": "Solda daraltılabilir sade kütüphane listesi, ortada geniş sohbet sayfası, teknik detaylar mesaj altındaki açılır satırda gizli.",
+      "risk": "Modern not ve doküman uygulamalarına oldukça yakın ve tanıdık bir yerleşimdir; daha az şaşırtıcıdır.",
+      "comp": ".impeccable/mocks/decision/model-pick.png",
+      "wireframe": {
+        "cols": 12,
+        "rows": 10,
+        "regions": [
+          { "label": "daraltılabilir kütüphane", "x": 0, "y": 0, "w": 3, "h": 10 },
+          { "label": "sade üst şerit", "x": 3, "y": 0, "w": 9, "h": 1 },
+          { "label": "odaklanmış sohbet & kenar kaynakları", "x": 4, "y": 1, "w": 7, "h": 7 },
+          { "label": "kompozitör", "x": 4, "y": 8, "w": 7, "h": 2, "accent": true }
+        ]
+      }
+    },
+    {
+      "id": "editorial-sequence-montage-botanical-folio-season",
+      "label": "Botanik Referans Folyosu",
+      "verdict": "competitive",
+      "lineage": "Doğal tarih botanik levhaları ve krem arşiv defterleri",
+      "thesis": "Sıcak krem sayfalar, ince sepya çizgiler, botanik yeşili kaynak vurguları ve kızıl kanıt-yok sınırlarıyla uzun okumalarda göz yormayan defter.",
+      "palette": [
+        "#f7f3e8",
+        "#2f5d3a",
+        "#b83227",
+        "#4a4640"
+      ],
+      "materials": [
+        "sıcak krem folio",
+        "sepya ince çizgiler",
+        "botanik yeşil ve kızıl vurgu"
+      ],
+      "viewport": "Aynı taban çizgisine hizalanmış zarif başlık şeridi, sepya çizgilerle ayrılan soru-cevap yaprakları ve botanik yeşili kaynak fişleri.",
+      "case": "Günlük sakin okuma ve not çalışma hissine çok doğal oturur; teknik araç hissi biraz daha editoryal kalır.",
+      "risk": "Aşırı klasikleşirse bir yazılım mühendisliği ürünü yerine dergi gibi algılanabilir.",
+      "comp": ".impeccable/mocks/decision/botanical.png",
+      "hero": "https://impeccable.style/worlds/cards/editorial-sequence-montage-botanical-folio-season-hero.webp",
+      "board": "https://impeccable.style/worlds/cards/editorial-sequence-montage-botanical-folio-season.webp",
+      "wireframe": {
+        "cols": 12,
+        "rows": 10,
+        "regions": [
+          { "label": "sepya çizgili başlık & doküman seçici", "x": 1, "y": 0, "w": 10, "h": 2 },
+          { "label": "krem folio yanıt yaprakları", "x": 1, "y": 2, "w": 10, "h": 6 },
+          { "label": "alt soru çubuğu + teknik düğme", "x": 1, "y": 8, "w": 10, "h": 2, "accent": true }
+        ]
+      }
+    },
+    {
+      "id": "wayfinding-cartography-signage-midnight-transit-diagram",
+      "label": "Gece Emayesi Hat Haritası",
+      "verdict": "competitive",
+      "lineage": "Gece mavisi emaye metro hat diyagramları",
+      "thesis": "Her belgeyi bir hat, her kaynaklı yanıtı net bir güzergâh olarak gösteren gece mavisi porselen kontrastlı çalışma masası.",
+      "palette": [
+        "#0f1f38",
+        "#f5f7fa",
+        "#e0483e",
+        "#2a7ae2",
+        "#e6a23c"
+      ],
+      "materials": [
+        "gece mavisi emaye zemin",
+        "porselen beyaz tipografi",
+        "45°/90° hat çizgileri"
+      ],
+      "viewport": "Üstte belgelerin hat şeridi, ortada yüksek kontrastlı porselen sohbet akışı ve seçili kaynağı parlatan net aktarma düğümleri.",
+      "case": "Belgeden cevaba giden yolu benzersiz ve unutulmaz kılar; koyu zemin gündüz okumasında açık kağıt kadar sakin değildir.",
+      "risk": "Koyu emaye zemin, uzun gündüz okuma seanslarında açık tona göre daha iddialı kalabilir.",
+      "comp": ".impeccable/mocks/decision/midnight-transit.png",
+      "hero": "https://impeccable.style/worlds/cards/wayfinding-cartography-signage-midnight-transit-diagram-hero.webp",
+      "board": "https://impeccable.style/worlds/cards/wayfinding-cartography-signage-midnight-transit-diagram.webp",
+      "wireframe": {
+        "cols": 12,
+        "rows": 10,
+        "regions": [
+          { "label": "belge hat şeridi (aktif hat parlak)", "x": 0, "y": 0, "w": 12, "h": 2, "accent": true },
+          { "label": "gece emayesi porselen sohbet akışı", "x": 1, "y": 2, "w": 10, "h": 6 },
+          { "label": "rota / soru çubuğu", "x": 1, "y": 8, "w": 10, "h": 2 }
+        ]
+      }
+    },
+    {
+      "id": "operate-c-emission-line-rail",
+      "label": "Spektrum Çizgi Rayı",
+      "verdict": "declined",
+      "lineage": "Gece ışıklı cam spektrogram plakası",
+      "thesis": "Kömür zemin üzerinde tek dikey raya asılı ultra ince spektrum çizgileriyle çalışan deneysel enstrüman.",
+      "palette": [
+        "#141619",
+        "#e6e2d8",
+        "#f2c94c",
+        "#56ccf2"
+      ],
+      "materials": [
+        "kömür süreklilik",
+        "1px spektrum çizgisi"
+      ],
+      "viewport": "Merkez dışı tek ray ve üzerinde açılan koyu plakalar.",
+      "case": "Günlük sade okuma ve sohbet hedefi için fazla karanlık ve deneysel bir enstrüman dili.",
+      "kept": "Durumları renk yerine net çizgi geometrisiyle (düz/kesikli/çift çizgi) ayırt etme disiplini.",
+      "risk": "İlk bakışta öğrenme eşiği yüksektir.",
+      "hero": "https://impeccable.style/worlds/cards/operate-c-emission-line-rail-hero.webp"
+    },
+    {
+      "id": "japanese-high-density-web",
+      "label": "Yüksek Yoğunluklu Japon Portalı",
+      "verdict": "declined",
+      "lineage": "Çağdaş Japon yoğun bilgi portalları",
+      "thesis": "İnce çizgiler ve kırmızı sekmelerle tek ekrana azami kutu ve veri sığdıran yoğun ızgara.",
+      "palette": [
+        "#ffffff",
+        "#111111",
+        "#d92323",
+        "#d4d7dc"
+      ],
+      "materials": [
+        "keskin beyaz ızgara",
+        "kırmızı sekme etiketleri"
+      ],
+      "viewport": "Kenardan kenara sıkışık modül mozaiği.",
+      "case": "Kullanıcının özellikle istediği sakin günlük kullanım hedefiyle doğrudan çelişir.",
+      "kept": "Açılır Teknik Müfettiş çekmecesinde sıfır boşluk israfıyla hizalanan sıkı metrik ızgarası.",
+      "risk": "Sakin okuma akışını yorar.",
+      "hero": "https://impeccable.style/worlds/cards/japanese-high-density-web-hero.webp"
+    },
+    {
+      "id": "vernacular-ephemera-jet-age-ticket-wallet",
+      "label": "Jet Çağı Bilet Cüzdanı",
+      "verdict": "declined",
+      "lineage": "1960'lar havayolu karbon kopya bilet cüzdanları",
+      "thesis": "Kupon yaprakları ve kırmızı VOID damgalarıyla adım adım yırtılan yolculuk defteri.",
+      "palette": [
+        "#ffffff",
+        "#142b52",
+        "#c92a2a",
+        "#5b3b8c"
+      ],
+      "materials": [
+        "kupon kağıdı",
+        "karbon rakamlar",
+        "kırmızı damga"
+      ],
+      "viewport": "Üst üste koparılan kupon defteri.",
+      "case": "Seyahat kuponu metaforu günlük doküman okuma ve teknik soru-cevap işiyle uyuşmaz.",
+      "kept": "Önbellek ve kanıt yok (refusal) durumlarında tek bakışta okunan damga netliği.",
+      "risk": "Tematik nostaljiye kaçabilir.",
+      "hero": "https://impeccable.style/worlds/cards/vernacular-ephemera-jet-age-ticket-wallet-hero.webp"
+    },
+    {
+      "id": "brand-identity-canon-saville-catalog-sleeve",
+      "label": "Factory Katalog Kapağı",
+      "verdict": "declined",
+      "lineage": "Factory Records katalog numaraları ve pulsar grafiği",
+      "thesis": "İsimleri renk kodlarına gizleyen mat siyah minimal katalog kapağı.",
+      "palette": [
+        "#0c0c0c",
+        "#f5f5f5",
+        "#d94f3d",
+        "#3b82c4"
+      ],
+      "materials": [
+        "mat siyah kapak",
+        "renk kodlu şerit"
+      ],
+      "viewport": "Geniş mat siyah alan üzerinde yalnızca katalog kodu ve pulsar çizgisi.",
+      "case": "Etiketleri renk koduna gizlemek günlük doküman bulma ve okuma hızını düşürür.",
+      "kept": "Geniş nefes alanı ve aynı bilginin ekranda asla iki kez tekrarlanmaması.",
+      "risk": "Günlük üretkenlik aracında kullanışlılığı zorlar.",
+      "hero": "https://impeccable.style/worlds/cards/brand-identity-canon-saville-catalog-sleeve-hero.webp"
+    }
+  ],
+  "reroll": {
+    "registers": [
+      "safer",
+      "bolder"
+    ]
+  },
+  "buildPath": {
+    "value": "code",
+    "toggle": true
+  },
+  "canon": true,
+  "canonCard": {
+    "label": "Kategori Standardı (Klasik AI Sohbet)",
+    "thesis": "Alışılmış sol doküman menülü, beyaz/gri temiz AI sohbet arayüzünün yüksek işçilikle uygulanmış hali.",
+    "palette": [
+      "#ffffff",
+      "#f7f7f8",
+      "#111827",
+      "#0f766e"
+    ],
+    "materials": [
+      "temiz ızgara",
+      "klasik sohbet düzeni"
+    ],
+    "viewport": "Solda doküman listesi ve yükleme kutusu, ortada klasik sohbet akışı.",
+    "risk": "Tasarım gereği piyasadaki diğer AI sohbet araçlarından pek ayrışmaz.",
+    "comp": ".impeccable/mocks/decision/canon.png",
+    "wireframe": {
+      "cols": 12,
+      "rows": 10,
+      "regions": [
+        { "label": "sol doküman menüsü", "x": 0, "y": 0, "w": 3, "h": 10 },
+        { "label": "klasik sohbet alanı", "x": 3, "y": 0, "w": 9, "h": 8 },
+        { "label": "alt mesaj kutusu", "x": 3, "y": 8, "w": 9, "h": 2, "accent": true }
+      ]
+    }
+  },
+  "steer": true
+}

@@ -24,9 +24,11 @@ builder.Services.AddDocuPulseServices(builder.Configuration);
 
 WebApplication app = builder.Build();
 
+app.UseDefaultFiles();
+app.UseStaticFiles();
 app.UseRateLimiter();
 
-app.MapGet("/", () => Results.Ok(new
+app.MapGet("/api/status", () => Results.Ok(new
 {
     service = "DocuPulse.Api",
     status = "running"
