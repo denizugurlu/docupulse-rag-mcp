@@ -85,6 +85,7 @@ public static class DependencyInjection
         // 5. Persistence & Document Parsers
         services.AddScoped<IDocumentRepository, DocumentRepository>();
         services.AddScoped<IHybridSearchRepository, HybridSearchRepository>();
+        services.AddScoped<IRagQueryLogRepository, RagQueryLogRepository>();
         services.AddSingleton<IDocumentParser, PdfPigDocumentParser>();
         services.AddSingleton<IDocumentParser, MarkdownDocumentParser>();
 
@@ -104,7 +105,8 @@ public static class DependencyInjection
             sp.GetRequiredService<HybridSearchService>(),
             sp.GetRequiredService<IChatClient>(),
             sp.GetRequiredService<IAiModelInfo>(),
-            sp.GetRequiredService<IOptions<RetrievalOptions>>().Value));
+            sp.GetRequiredService<IOptions<RetrievalOptions>>().Value,
+            sp.GetRequiredService<IRagQueryLogRepository>()));
 
         return services;
     }

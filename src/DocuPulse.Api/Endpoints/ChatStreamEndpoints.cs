@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Text.Encodings.Web;
 using System.Text.Json;
+using DocuPulse.Api.Security;
 using DocuPulse.Application.Contracts;
 using DocuPulse.Application.Services;
 
@@ -11,14 +12,14 @@ public static class ChatStreamEndpoints
     private static readonly JsonSerializerOptions SseJsonOptions = new()
     {
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
-        // Türkçe karakterlerin (ç, ğ, ı, ö, ş, ü) okunaklı UTF-8 olarak akmasını sağlar
         Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping
     };
 
     public static IEndpointRouteBuilder MapChatStreamEndpoints(this IEndpointRouteBuilder app)
     {
         app.MapPost("/api/chat/stream", StreamChatAsync)
-            .WithTags("Chat");
+            .WithTags("Chat")
+            .RequireRateLimiting(RateLimitingExtensions.QueryPolicyName);
 
         return app;
     }

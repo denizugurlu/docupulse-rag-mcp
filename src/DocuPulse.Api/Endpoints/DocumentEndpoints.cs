@@ -1,3 +1,4 @@
+using DocuPulse.Api.Security;
 using DocuPulse.Application.Contracts;
 using DocuPulse.Application.Services;
 using DocuPulse.Domain.Common;
@@ -12,12 +13,22 @@ public static class DocumentEndpoints
     {
         RouteGroupBuilder group = app.MapGroup("/api/documents").WithTags("Documents");
 
+        // Yazma ve silme uçları: opsiyonel X-Api-Key + Write Sliding Window Rate Limit
         group.MapPost("/", UploadDocumentAsync)
-            .DisableAntiforgery();
+            .DisableAntiforgery()
+            .AddEndpointFilter<ApiKeyEndpointFilter>()
+            .RequireRateLimiting(RateLimitingExtensions.WritePolicyName);
 
-        group.MapGet("/", ListDocumentsAsync);
-        group.MapGet("/{id:guid}", GetDocumentByIdAsync);
-        group.MapDelete("/{id:guid}", DeleteDocumentAsync);
+        group.MapDelete("/{id:guid}", DeleteDocumentAsync)
+            .AddEndpointFilter<ApiKeyEndpointFilter>()
+            .RequireRateLimiting(RateLimitingExtensions.WritePolicyName);
+
+        // Okuma uçları: Query Sliding Window Rate Limit
+        group.MapGet("/", ListDocumentsAsync)
+            .RequireRateLimiting(RateLimitingExtensions.QueryPolicyName);
+
+        group.MapGet("/{id:guid}", GetDocumentByIdAsync)
+            .RequireRateLimiting(RateLimitingExtensions.QueryPolicyName);
 
         return app;
     }
@@ -33,7 +44,6 @@ public static class DocumentEndpoints
             return ToProblemResult(Error.Validation("Upload.EmptyFile", "Yüklenecek dosya seçilmelidir."));
         }
 
-        // Bellek DoS koruması: dosya 10 MB'ı aşıyorsa daha tamamını RAM'e almadan durdur
         byte[]? contentBytes = await ReadBoundedBytesAsync(file, Document.MaxFileSizeBytes, cancellationToken);
         if (contentBytes is null)
         {
@@ -55,7 +65,6 @@ public static class DocumentEndpoints
             return ToProblemResult(result.Error);
         }
 
-        // Aynı SHA-256 + embedding modeliyle zaten varsa 200 OK (idempotent), yeniyse 201 Created
         return result.Value.AlreadyExists
             ? Results.Ok(result.Value)
             : Results.Created($"/api/documents/{result.Value.Id}", result.Value);

@@ -3,9 +3,12 @@ using System.Runtime.CompilerServices;
 using System.Text;
 using DocuPulse.Application.Abstractions;
 using DocuPulse.Application.Contracts;
+using DocuPulse.Application.Observability;
 using DocuPulse.Application.Options;
 using DocuPulse.Application.Prompts;
 using DocuPulse.Domain.Common;
+using DocuPulse.Domain.Entities;
+using DocuPulse.Domain.Enums;
 using Microsoft.Extensions.AI;
 
 namespace DocuPulse.Application.Services;
@@ -18,6 +21,7 @@ public sealed class RagOrchestratorService
     private readonly IChatClient _chatClient;
     private readonly IAiModelInfo _modelInfo;
     private readonly RetrievalOptions _retrievalOptions;
+    private readonly IRagQueryLogRepository? _queryLogRepository;
 
     public RagOrchestratorService(
         IEmbeddingGenerator<string, Embedding<float>> embeddingGenerator,
@@ -25,7 +29,8 @@ public sealed class RagOrchestratorService
         HybridSearchService searchService,
         IChatClient chatClient,
         IAiModelInfo modelInfo,
-        RetrievalOptions? retrievalOptions = null)
+        RetrievalOptions? retrievalOptions = null,
+        IRagQueryLogRepository? queryLogRepository = null)
     {
         _embeddingGenerator = embeddingGenerator;
         _semanticCache = semanticCache;
@@ -33,6 +38,7 @@ public sealed class RagOrchestratorService
         _chatClient = chatClient;
         _modelInfo = modelInfo;
         _retrievalOptions = retrievalOptions ?? new RetrievalOptions();
+        _queryLogRepository = queryLogRepository;
     }
 
     public async IAsyncEnumerable<RagStreamEvent> StreamAnswerAsync(
@@ -40,6 +46,12 @@ public sealed class RagOrchestratorService
         Action<bool>? onCacheEvaluated = null,
         [EnumeratorCancellation] CancellationToken cancellationToken = default)
     {
+        using Activity? rootSpan = DocuPulseTelemetry.ActivitySource.StartActivity("rag.query");
+        rootSpan?.SetTag("rag.channel", nameof(QueryChannel.Api));
+        rootSpan?.SetTag("ai.provider", _modelInfo.Provider);
+        rootSpan?.SetTag("ai.chat_model", _modelInfo.ChatModel);
+        rootSpan?.SetTag("ai.embedding_model", _modelInfo.EmbeddingModel);
+
         Stopwatch stopwatch = Stopwatch.StartNew();
         string? traceId = Activity.Current?.TraceId.ToString();
 
@@ -62,15 +74,23 @@ public sealed class RagOrchestratorService
         }
 
         int effectiveTopK = request.TopK ?? _retrievalOptions.DefaultTopK;
+        (Guid? parsedDocId, _) = HybridSearchService.ResolveDocumentFilter(request.DocumentFilter);
 
-        // 2. Soru için 768 boyutlu embedding üret (hem Redis Semantic Cache hem Hybrid Search aynı vektörü kullanır)
-        GeneratedEmbeddings<Embedding<float>> embeddings = await _embeddingGenerator.GenerateAsync(
-            [question],
-            cancellationToken: cancellationToken);
+        // 2. Span 1: 768 boyutlu soru embedding üretimi
+        ReadOnlyMemory<float> queryVector;
+        using (Activity? embedSpan = DocuPulseTelemetry.ActivitySource.StartActivity("rag.embedding.generate"))
+        {
+            embedSpan?.SetTag("ai.embedding_model", _modelInfo.EmbeddingModel);
+            embedSpan?.SetTag("ai.vector_dimensions", _modelInfo.VectorDimensions);
 
-        ReadOnlyMemory<float> queryVector = embeddings[0].Vector;
+            GeneratedEmbeddings<Embedding<float>> embeddings = await _embeddingGenerator.GenerateAsync(
+                [question],
+                cancellationToken: cancellationToken);
 
-        // 3. Redis Semantic Cache araması (Cosine Similarity >= 0.94 ise LLM çağrısını tamamen atla!)
+            queryVector = embeddings[0].Vector;
+        }
+
+        // 3. Span 2: Redis Semantic Cache araması (>= 0.94)
         var cacheScope = new SemanticCacheScope(
             EmbeddingModel: _modelInfo.EmbeddingModel,
             ChatModel: _modelInfo.ChatModel,
@@ -78,18 +98,61 @@ public sealed class RagOrchestratorService
             DocumentFilter: request.DocumentFilter,
             TagFilter: request.TagFilter);
 
-        SemanticCacheHit? cacheHit = await _semanticCache.TryGetAsync(queryVector, cacheScope, cancellationToken);
+        SemanticCacheHit? cacheHit;
+        using (Activity? cacheSpan = DocuPulseTelemetry.ActivitySource.StartActivity("rag.cache.lookup"))
+        {
+            cacheHit = await _semanticCache.TryGetAsync(queryVector, cacheScope, cancellationToken);
+            cacheSpan?.SetTag("cache.hit", cacheHit is not null);
+            if (cacheHit is not null)
+            {
+                cacheSpan?.SetTag("cache.similarity", Math.Round(cacheHit.Similarity, 4));
+            }
+        }
+
         if (cacheHit is not null)
         {
             onCacheEvaluated?.Invoke(true);
             stopwatch.Stop();
+            int hitLatencyMs = (int)stopwatch.ElapsedMilliseconds;
+
+            rootSpan?.SetTag("cache.hit", true);
+            rootSpan?.SetTag("rag.refused", false);
+
+            DocuPulseTelemetry.RecordQueryOutcome(
+                channel: nameof(QueryChannel.Api),
+                status: nameof(RagQueryStatus.CacheHit),
+                provider: _modelInfo.Provider,
+                cacheHit: true,
+                latencyMs: hitLatencyMs,
+                promptTokens: 0,
+                completionTokens: 0);
+
+            await TryWriteAuditLogAsync(new RagQueryLog
+            {
+                TraceId = traceId,
+                SourceChannel = QueryChannel.Api,
+                UserQuery = question,
+                DocumentFilter = parsedDocId,
+                TagFilter = request.TagFilter,
+                CacheHit = true,
+                CacheSimilarity = cacheHit.Similarity,
+                RetrievedChunkCount = cacheHit.Citations.Count,
+                TopRrfScore = cacheHit.Citations.Count > 0 ? cacheHit.Citations.Max(c => c.RrfScore) : null,
+                Status = RagQueryStatus.CacheHit,
+                AiProvider = _modelInfo.Provider,
+                ChatModel = _modelInfo.ChatModel,
+                EmbeddingModel = _modelInfo.EmbeddingModel,
+                PromptTokens = 0,
+                CompletionTokens = 0,
+                LatencyMs = hitLatencyMs
+            }, cancellationToken);
 
             yield return RagStreamEvent.FromToken(cacheHit.Answer);
             yield return RagStreamEvent.FromCitations(cacheHit.Citations);
             yield return RagStreamEvent.FromDone(new RagDoneMetadata(
                 CacheHit: true,
                 Refused: false,
-                LatencyMs: (int)stopwatch.ElapsedMilliseconds,
+                LatencyMs: hitLatencyMs,
                 TraceId: traceId,
                 Model: _modelInfo.ChatModel,
                 PromptTokens: 0,
@@ -98,34 +161,84 @@ public sealed class RagOrchestratorService
         }
 
         onCacheEvaluated?.Invoke(false);
+        rootSpan?.SetTag("cache.hit", false);
 
-        // 4. Cache MISS -> Hybrid Search (pgvector HNSW + tsvector GIN + RRF)
-        Result<IReadOnlyList<RetrievedChunkDto>> searchResult = await _searchService.SearchWithEmbeddingAsync(
-            queryText: question,
-            queryEmbedding: queryVector,
-            topK: effectiveTopK,
-            documentFilter: request.DocumentFilter,
-            tagFilter: request.TagFilter,
-            cancellationToken: cancellationToken);
+        // 4. Span 3: Hybrid Search (pgvector HNSW + tsvector GIN + RRF)
+        Result<IReadOnlyList<RetrievedChunkDto>> searchResult;
+        using (Activity? searchSpan = DocuPulseTelemetry.ActivitySource.StartActivity("rag.search.hybrid_rrf"))
+        {
+            searchSpan?.SetTag("retrieval.candidate_limit", _retrievalOptions.CandidateLimit);
+            searchSpan?.SetTag("retrieval.rrf_k", _retrievalOptions.RrfK);
+            searchSpan?.SetTag("retrieval.top_k", effectiveTopK);
+
+            searchResult = await _searchService.SearchWithEmbeddingAsync(
+                queryText: question,
+                queryEmbedding: queryVector,
+                topK: effectiveTopK,
+                documentFilter: request.DocumentFilter,
+                tagFilter: request.TagFilter,
+                cancellationToken: cancellationToken);
+
+            if (searchResult.IsSuccess)
+            {
+                searchSpan?.SetTag("retrieval.returned_chunks", searchResult.Value.Count);
+                if (searchResult.Value.Count > 0)
+                {
+                    searchSpan?.SetTag("retrieval.top_rrf_score", Math.Round(searchResult.Value[0].RrfScore, 5));
+                }
+            }
+        }
 
         if (searchResult.IsFailure)
         {
+            stopwatch.Stop();
+            DocuPulseTelemetry.RecordQueryOutcome(
+                nameof(QueryChannel.Api), nameof(RagQueryStatus.Failed), _modelInfo.Provider,
+                cacheHit: false, stopwatch.ElapsedMilliseconds, null, null);
+
             yield return RagStreamEvent.FromError(searchResult.Error.Code, searchResult.Error.Message);
             yield break;
         }
 
         IReadOnlyList<RetrievedChunkDto> chunks = searchResult.Value;
+        double? topRrfScore = chunks.Count > 0 ? chunks[0].RrfScore : null;
 
         // 5. Hiç kanıt parçası bulunamadıysa LLM'e hiç gitmeden hızlı Refusal dön
         if (chunks.Count == 0)
         {
             stopwatch.Stop();
+            int fastRefusalMs = (int)stopwatch.ElapsedMilliseconds;
+            rootSpan?.SetTag("rag.refused", true);
+
+            DocuPulseTelemetry.RecordQueryOutcome(
+                nameof(QueryChannel.Api), nameof(RagQueryStatus.Refused), _modelInfo.Provider,
+                cacheHit: false, fastRefusalMs, 0, 0);
+
+            await TryWriteAuditLogAsync(new RagQueryLog
+            {
+                TraceId = traceId,
+                SourceChannel = QueryChannel.Api,
+                UserQuery = question,
+                DocumentFilter = parsedDocId,
+                TagFilter = request.TagFilter,
+                CacheHit = false,
+                RetrievedChunkCount = 0,
+                TopRrfScore = null,
+                Status = RagQueryStatus.Refused,
+                AiProvider = _modelInfo.Provider,
+                ChatModel = _modelInfo.ChatModel,
+                EmbeddingModel = _modelInfo.EmbeddingModel,
+                PromptTokens = 0,
+                CompletionTokens = 0,
+                LatencyMs = fastRefusalMs
+            }, cancellationToken);
+
             yield return RagStreamEvent.FromToken(RagPromptBuilder.RefusalMessage);
             yield return RagStreamEvent.FromCitations([]);
             yield return RagStreamEvent.FromDone(new RagDoneMetadata(
                 CacheHit: false,
                 Refused: true,
-                LatencyMs: (int)stopwatch.ElapsedMilliseconds,
+                LatencyMs: fastRefusalMs,
                 TraceId: traceId,
                 Model: _modelInfo.ChatModel,
                 PromptTokens: 0,
@@ -133,40 +246,62 @@ public sealed class RagOrchestratorService
             yield break;
         }
 
-        // 6. XML karantina izolasyonlu prompt'u oluştur (Indirect Prompt Injection savunması)
+        // 6. XML karantina izolasyonlu prompt + Span 4: LLM Streaming
         IReadOnlyList<ChatMessage> messages = RagPromptBuilder.BuildMessages(question, chunks);
         var chatOptions = new ChatOptions { Temperature = 0.1f };
 
-        // 7. LLM'den cevabı kelime/parça bazında canlı akıt
         var fullAnswer = new StringBuilder();
         int? promptTokens = null;
         int? completionTokens = null;
 
-        await foreach (ChatResponseUpdate update in _chatClient.GetStreamingResponseAsync(
-            messages,
-            chatOptions,
-            cancellationToken))
+        using (Activity? llmSpan = DocuPulseTelemetry.ActivitySource.StartActivity("rag.llm.stream"))
         {
-            if (!string.IsNullOrEmpty(update.Text))
-            {
-                fullAnswer.Append(update.Text);
-                yield return RagStreamEvent.FromToken(update.Text);
-            }
+            llmSpan?.SetTag("ai.chat_model", _modelInfo.ChatModel);
+            Stopwatch llmWatch = Stopwatch.StartNew();
+            bool recordedTtft = false;
 
-            foreach (AIContent content in update.Contents)
+            await foreach (ChatResponseUpdate update in _chatClient.GetStreamingResponseAsync(
+                messages,
+                chatOptions,
+                cancellationToken))
             {
-                if (content is UsageContent usage)
+                if (!string.IsNullOrEmpty(update.Text))
                 {
-                    if (usage.Details.InputTokenCount.HasValue)
+                    if (!recordedTtft)
                     {
-                        promptTokens = (int)usage.Details.InputTokenCount.Value;
+                        llmSpan?.SetTag("llm.ttft_ms", llmWatch.ElapsedMilliseconds);
+                        recordedTtft = true;
                     }
 
-                    if (usage.Details.OutputTokenCount.HasValue)
+                    fullAnswer.Append(update.Text);
+                    yield return RagStreamEvent.FromToken(update.Text);
+                }
+
+                foreach (AIContent content in update.Contents)
+                {
+                    if (content is UsageContent usage)
                     {
-                        completionTokens = (int)usage.Details.OutputTokenCount.Value;
+                        if (usage.Details.InputTokenCount.HasValue)
+                        {
+                            promptTokens = (int)usage.Details.InputTokenCount.Value;
+                        }
+
+                        if (usage.Details.OutputTokenCount.HasValue)
+                        {
+                            completionTokens = (int)usage.Details.OutputTokenCount.Value;
+                        }
                     }
                 }
+            }
+
+            if (promptTokens.HasValue)
+            {
+                llmSpan?.SetTag("llm.prompt_tokens", promptTokens.Value);
+            }
+
+            if (completionTokens.HasValue)
+            {
+                llmSpan?.SetTag("llm.completion_tokens", completionTokens.Value);
             }
         }
 
@@ -177,22 +312,70 @@ public sealed class RagOrchestratorService
             ? []
             : chunks.Select(CitationDto.FromRetrievedChunk).ToList();
 
-        // 8. Yalnızca başarılı ve reddedilmemiş (refusal olmayan) yanıtları Redis Semantic Cache'e yaz
         if (!refused && !string.IsNullOrWhiteSpace(finalAnswerText))
         {
             await _semanticCache.SetAsync(queryVector, cacheScope, finalAnswerText, citations, cancellationToken);
         }
 
         stopwatch.Stop();
+        int totalLatencyMs = (int)stopwatch.ElapsedMilliseconds;
+        RagQueryStatus finalStatus = refused ? RagQueryStatus.Refused : RagQueryStatus.Success;
+
+        rootSpan?.SetTag("rag.refused", refused);
+
+        DocuPulseTelemetry.RecordQueryOutcome(
+            channel: nameof(QueryChannel.Api),
+            status: finalStatus.ToString(),
+            provider: _modelInfo.Provider,
+            cacheHit: false,
+            latencyMs: totalLatencyMs,
+            promptTokens: promptTokens,
+            completionTokens: completionTokens);
+
+        await TryWriteAuditLogAsync(new RagQueryLog
+        {
+            TraceId = traceId,
+            SourceChannel = QueryChannel.Api,
+            UserQuery = question,
+            DocumentFilter = parsedDocId,
+            TagFilter = request.TagFilter,
+            CacheHit = false,
+            RetrievedChunkCount = chunks.Count,
+            TopRrfScore = topRrfScore,
+            Status = finalStatus,
+            AiProvider = _modelInfo.Provider,
+            ChatModel = _modelInfo.ChatModel,
+            EmbeddingModel = _modelInfo.EmbeddingModel,
+            PromptTokens = promptTokens,
+            CompletionTokens = completionTokens,
+            LatencyMs = totalLatencyMs
+        }, cancellationToken);
 
         yield return RagStreamEvent.FromCitations(citations);
         yield return RagStreamEvent.FromDone(new RagDoneMetadata(
             CacheHit: false,
             Refused: refused,
-            LatencyMs: (int)stopwatch.ElapsedMilliseconds,
+            LatencyMs: totalLatencyMs,
             TraceId: traceId,
             Model: _modelInfo.ChatModel,
             PromptTokens: promptTokens,
             CompletionTokens: completionTokens));
+    }
+
+    private async Task TryWriteAuditLogAsync(RagQueryLog log, CancellationToken cancellationToken)
+    {
+        if (_queryLogRepository is null)
+        {
+            return;
+        }
+
+        try
+        {
+            await _queryLogRepository.InsertAsync(log, cancellationToken);
+        }
+        catch
+        {
+            // Denetim tablosu yazımındaki geçici bir arıza kullanıcının RAG cevabını bozmamalı
+        }
     }
 }

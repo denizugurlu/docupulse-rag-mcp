@@ -1,3 +1,4 @@
+using DocuPulse.Api.Security;
 using DocuPulse.Application.Contracts;
 using DocuPulse.Application.Services;
 using DocuPulse.Domain.Common;
@@ -9,7 +10,8 @@ public static class SearchEndpoints
     public static IEndpointRouteBuilder MapSearchEndpoints(this IEndpointRouteBuilder app)
     {
         app.MapPost("/api/search", SearchAsync)
-            .WithTags("Search");
+            .WithTags("Search")
+            .RequireRateLimiting(RateLimitingExtensions.QueryPolicyName);
 
         return app;
     }

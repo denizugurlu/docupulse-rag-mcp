@@ -1,4 +1,6 @@
 using DocuPulse.Api.Endpoints;
+using DocuPulse.Api.Observability;
+using DocuPulse.Api.Security;
 using DocuPulse.Infrastructure;
 using DocuPulse.Infrastructure.AI;
 using DocuPulse.Infrastructure.Configuration;
@@ -10,10 +12,19 @@ EnvFileLoader.LoadIfPresent();
 
 WebApplicationBuilder builder = WebApplication.CreateBuilder(args);
 
-// Tüm AI, PostgreSQL pgvector, Parser, Chunker, Ingestion, Search ve RAG servislerini kaydet
+// 1. Observability: Serilog JSON + TraceId, OpenTelemetry (OTLP -> Aspire Dashboard) ve /health
+builder.AddDocuPulseObservability();
+
+// 2. Güvenlik: Sliding Window Rate Limiting ve opsiyonel X-Api-Key ayarları
+builder.Services.AddDocuPulseRateLimiting();
+builder.Services.Configure<SecurityOptions>(builder.Configuration.GetSection(SecurityOptions.SectionName));
+
+// 3. Çekirdek DocuPulse servisleri (AI, pgvector, Redis Semantic Cache, Ingestion, Search, RAG)
 builder.Services.AddDocuPulseServices(builder.Configuration);
 
 WebApplication app = builder.Build();
+
+app.UseRateLimiter();
 
 app.MapGet("/", () => Results.Ok(new
 {
@@ -21,6 +32,7 @@ app.MapGet("/", () => Results.Ok(new
     status = "running"
 }));
 
+app.MapDocuPulseHealthChecks();
 app.MapDocumentEndpoints();
 app.MapSearchEndpoints();
 app.MapChatStreamEndpoints();
