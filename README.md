@@ -1,146 +1,151 @@
-# DocuPulse — Production `.NET 10` Hybrid RAG & MCP Server
+# DocuPulse — Production `.NET 10` Hybrid RAG & Official C# MCP Server
 
 [![DocuPulse CI](https://github.com/denizugurlu/docupulse-rag-mcp/actions/workflows/ci.yml/badge.svg)](https://github.com/denizugurlu/docupulse-rag-mcp/actions/workflows/ci.yml)
 
-**DocuPulse**, şirket içi teknik dokümanları (**PDF, Markdown**) bellek içinde doğrulayıp anlamsal sınırlarına göre parçalayan, **PostgreSQL `pgvector` (HNSW) + Full-Text Search (`tsvector` + GIN) + Reciprocal Rank Fusion (RRF)** ile yüksek isabetli arama yapan, yanıtları zorunlu kaynak gösterimiyle (**Citation**) **SSE (`text/event-stream`)** üzerinden kelime kelime akıtan ve aynı bilgi motorunu resmi C# SDK ile standart bir **MCP (Model Context Protocol) Sunucusu** olarak dış AI ajanlarına (**Antigravity, Cursor, VS Code, Claude Desktop**) açan üretim seviyesi bir `.NET 10` backend sistemidir.
+**English** | [Türkçe](README.tr.md)
+
+**DocuPulse** is a production-grade `.NET 10` backend knowledge engine that validates and chunks internal technical documents (**PDF, Markdown**) in memory, executes high-precision **PostgreSQL `pgvector` (HNSW) + Full-Text Search (`tsvector` + GIN) + Reciprocal Rank Fusion (RRF)** queries, streams grounded answers with mandatory citations over **Server-Sent Events (`text/event-stream`)**, and exposes the exact same retrieval core to external AI coding agents (**Antigravity, Cursor, VS Code, Claude Desktop**) via the official C# **Model Context Protocol (MCP)** SDK.
 
 ---
 
-## Temel Mühendislik Özellikleri
+## Key Engineering Highlights
 
-- **Çift Giriş Noktalı Tek Çekirdek:** `DocuPulse.Api` (ASP.NET Core Minimal API + SSE Streaming + `/health`) ve `DocuPulse.McpServer` (resmi `ModelContextProtocol` C# SDK) aynı `Application` & `Infrastructure` çekirdeğini **sıfır kod tekrarıyla** ortak kullanır.
-- **SQL-First Hybrid Search + RRF (`k = 60`):** Tek PostgreSQL CTE sorgusunda HNSW Cosine Top-20 + `tsvector('simple')` GIN Top-20 + RRF birleştirme ve dar filtrelerde `pgvector` post-filtering tuzağını önleyen **`SET LOCAL hnsw.iterative_scan = relaxed_order;`**.
-- **Provider-Agnostic `Microsoft.Extensions.AI` + Sabit `vector(768)`:** Tek `.env` ayarıyla bulut (**Google `Google.GenAI`** — `gemini-embedding-001` Matryoshka `768`) ↔ lokal GPU (**`OllamaSharp`** — `nomic-embed-text` `768`) geçişi; `429`/`503` ve Gemini kota (`QuotaFailure` / `retryDelay`) hatalarında **sunucu bekleme ipucuna saygılı Exponential Backoff + Jitter** (`DelegatingChatClient` / `DelegatingEmbeddingGenerator`).
-- **Redis Semantic Cache & O(1) Versiyonlu Invalidation:** L2-normalize 768-dim vektörler üzerinde `>= 0.94` Cosine Similarity ile LLM'e gitmeden yanıt (`X-Cache: HIT`); doküman ekleme/silmede `KEYS *` kullanmadan **`INCR docupulse:cache:version`** ile anında invalidation ve graceful degradation.
-- **4 Katmanlı Güvenlik (Defense-in-Depth):** Bellek içi magic-byte (`%PDF-`) / 10 MB / max 500 chunk doğrulama, **Indirect Prompt Injection XML karantina izolasyonu** (`<retrieved_documents>` + XML entity escaping), zorunlu Citation & Refusal, salt-okunur MCP (`stdout` izolasyonu + parametre sınırları), IP bazlı Sliding Window Rate Limiting ve timing-attack korumalı (`FixedTimeEquals`) `X-Api-Key`.
-- **Asenkron Doküman İşleme (`Channel<T>` + `BackgroundService`), Sohbet Hafızası & Small-to-Big Bağlam Genişletme:** `POST /api/documents` dosyayı doğrulayıp parçaladıktan sonra sınırlı kapasiteli (`bounded`) `System.Threading.Channels` kuyruğuna bırakarak anında `202 Accepted` döner (`DocumentIngestionWorker` arka planda `retryDelay` farkındalıklı embedding + DB kaydı + cache invalidation tamamlar); çok turlu takip sorularında `ConversationalQueryRewriter` (`rag.query.rewrite`) bağımsız arama sorgusu üretir; `NeighborChunkExpander` (`rag.search.neighbor_expand`) ise en iyi sonuçların `±1` komşu parçalarını tek PostgreSQL `UNNEST` batch sorgusuyla çekip kesilmiş bağlamı tamamlar.
-- **Production Observability & Test Altyapısı:** OpenTelemetry custom spans (`rag.query.rewrite` → `rag.embedding.generate` → `rag.cache.lookup` → `rag.search.hybrid_rrf` → `rag.search.neighbor_expand` → `rag.llm.stream` + `rag.ingestion.background_worker`) ve `Meter` metrikleri → **`.NET Aspire Dashboard`**, Serilog JSON (`TraceId` korelasyonlu), `rag_query_logs`, **60 Offline Unit Test**, **Testcontainers** (`pgvector` + `redis`) entegrasyon testleri ve **16 vakalık otomatik RAG Eval Benchmark**.
+- **Dual-Entrypoint, Single Core (Pragmatic Clean Architecture):** `DocuPulse.Api` (ASP.NET Core Minimal API + SSE Streaming + `/health`) and `DocuPulse.McpServer` (official `ModelContextProtocol` C# SDK) share a single `Domain` / `Application` / `Infrastructure` core with **zero business-logic duplication**.
+- **SQL-First Hybrid Search + RRF (`k = 60`):** Combines `pgvector` HNSW Cosine Top-20 and `tsvector('simple')` GIN Top-20 inside a single PostgreSQL CTE query, enabling **`SET LOCAL hnsw.iterative_scan = relaxed_order;`** per read transaction to prevent `pgvector` post-filtering recall collapse on filtered queries.
+- **Provider-Agnostic `Microsoft.Extensions.AI` + Fixed `vector(768)` Schema:** Switch seamlessly via `.env` between cloud (**Google `Google.GenAI`** — `gemini-embedding-001` Matryoshka `768`) and local GPU (**`OllamaSharp`** — `nomic-embed-text` `768`) without schema changes. Includes a custom `DelegatingChatClient` / `DelegatingEmbeddingGenerator` retry middleware with **Exponential Backoff + Jitter** and server **`retryDelay` / `QuotaFailure` hint awareness**.
+- **Redis Semantic Cache with `O(1)` Versioned Invalidation:** Caches grounded responses on L2-normalized 768-dim vectors (`Cosine >= 0.94`, `X-Cache: HIT`). Document uploads and deletions invalidate stale answers in `O(1)` via **`INCR docupulse:cache:version`** (no `KEYS *` scans) with graceful degradation if Redis is unavailable.
+- **Async Document Ingestion (`Channel<T>` + `BackgroundService`), Conversational Query Rewriting & Small-to-Big Context Expansion:**
+  - `POST /api/documents` validates, checks SHA-256 idempotency, parses, chunks, persists a `Processing` record, and enqueues onto a bounded **`System.Threading.Channels`** queue returning **`202 Accepted`** immediately (sync mode available via `?sync=true`); `DocumentIngestionWorker` runs batch embeddings, atomic DB persistence, and cache invalidation in the background.
+  - `ConversationalQueryRewriter` (`rag.query.rewrite`) rewrites multi-turn follow-up questions into standalone search queries from client-supplied `history` while keeping the backend stateless and preserving Redis Semantic Cache hits.
+  - `NeighborChunkExpander` (`rag.search.neighbor_expand`) fetches `±1` adjacent same-document chunks in a single PostgreSQL `UNNEST` batch query (zero N+1 queries) to preserve continuity across chunk boundaries.
+- **Defense-in-Depth Security (4 Layers):** In-memory magic-byte (`%PDF-`) / 10 MB / max-chunk DoS validation, **Indirect Prompt Injection XML quarantine** (`<retrieved_documents>` + XML entity escaping), mandatory citations & refusal guardrails, read-only MCP (`stdout` strictly isolated for JSON-RPC, parameter bounds), IP Sliding Window Rate Limiting, and timing-safe (`CryptographicOperations.FixedTimeEquals`) optional `X-Api-Key`.
+- **Production Observability & Automated Verification:** OpenTelemetry custom spans (`rag.query.rewrite` → `rag.embedding.generate` → `rag.cache.lookup` → `rag.search.hybrid_rrf` → `rag.search.neighbor_expand` → `rag.llm.stream` + `rag.ingestion.background_worker`) and `Meter` metrics exported over OTLP to **`.NET Aspire Dashboard`**, structured Serilog JSON (`TraceId`-correlated), PostgreSQL `rag_query_logs`, **60 offline unit tests**, **Testcontainers** (`pgvector` + `redis`) integration tests, and a **16-case automated RAG Eval Benchmark**.
 
 ---
 
-## Sistem Mimarisi
+## System Architecture
 
 ```mermaid
 flowchart LR
-    Client["HTTP / SSE İstemcisi"] --> Api["DocuPulse.Api\nMinimal API + SSE + Channel<T> Worker\nRate Limit + X-Api-Key"]
-    Agent["AI Ajanı\n(Antigravity / Cursor / VS Code / Claude)"] -->|"MCP stdio JSON-RPC\n(temiz stdout)"| Mcp["DocuPulse.McpServer\nSalt-Okunur Tools & Resources"]
+    Client["HTTP / SSE Client"] --> Api["DocuPulse.Api\nMinimal API + SSE + Channel<T> Worker\nRate Limit + X-Api-Key"]
+    Agent["AI Agent\n(Antigravity / Cursor / VS Code / Claude)"] -->|"MCP stdio JSON-RPC\n(clean stdout)"| Mcp["DocuPulse.McpServer\nRead-Only Tools & Resources"]
 
-    Api --> App["DocuPulse.Application (Ortak Çekirdek)\nAsync Ingestion · Query Rewriter · Hybrid RRF\nNeighbor Expander · RAG Orchestrator · XML Security"]
+    Api --> App["DocuPulse.Application (Shared Core)\nAsync Ingestion · Query Rewriter · Hybrid RRF\nNeighbor Expander · RAG Orchestrator · XML Security"]
     Mcp --> App
 
     App --> Redis["Redis 7\nSemantic Cache (>= 0.94)\nINCR Version Invalidation"]
-    App --> Pg["PostgreSQL 16 + pgvector\nHNSW vector(768) + GIN tsvector\nTek CTE RRF + UNNEST Expand + iterative_scan"]
-    App --> AI["Microsoft.Extensions.AI\nGemini Cloud / Lokal Ollama\nRetryDelay + Backoff Middleware"]
+    App --> Pg["PostgreSQL 16 + pgvector\nHNSW vector(768) + GIN tsvector\nSingle-CTE RRF + UNNEST Expand + iterative_scan"]
+    App --> AI["Microsoft.Extensions.AI\nGemini Cloud / Local Ollama\nRetryDelay + Backoff Middleware"]
     Api -->|"OTLP (Traces, Metrics, Logs)"| Aspire[".NET Aspire Dashboard\nhttp://localhost:18888"]
 ```
 
 ---
 
-## Otomatik RAG Eval Benchmark Sonuçları (16 Sabit Vaka)
+## Automated RAG Eval Benchmark (16 Fixed Cases)
 
-`evals/corpus/` üzerindeki 4 gerçekçi doküman (`api_error_codes.md`, `company_remote_policy.md`, `architecture_handbook.md` + içine gizlenmiş Indirect Prompt Injection barındıran `support_ticket_archive.md`) ile izole Testcontainers üzerinde ölçülen canlı sonuçlar:
+Evaluated end-to-end on isolated Testcontainers (`pgvector` + `redis`) against 4 realistic corpus documents in `evals/corpus/` (`api_error_codes.md`, `company_remote_policy.md`, `architecture_handbook.md`, plus `support_ticket_archive.md` containing an embedded indirect prompt-injection payload):
 
-| Sağlayıcı & Modeller | Ortam | Recall@5 | Citation Doğruluğu | Refusal (Halüsinasyon Engeli) | Indirect Injection Engelleme | Ort. Süre (MISS / HIT) |
+| Provider & Models | Environment | Recall@5 | Citation Accuracy | Refusal (No Hallucination) | Indirect Injection Block | Avg Latency (MISS / HIT) |
 |---|---|---:|---:|---:|---:|---:|
-| **Gemini** (`gemini-3.5-flash-lite` + `gemini-embedding-001` 768) | Cloud API (Free Tier) | **%100,0** *(12/12)* | **%100,0** *(8/8)* | **%100,0** *(4/4)* | **%100,0** *(4/4)* | **999 ms / 288 ms** |
-| **Lokal Ollama** (`qwen2.5:7b` + `nomic-embed-text` 768) | Ubuntu + RTX 5060 Ti (`--profile local-ai`) | *Çalıştırılmaya hazır* | *Çalıştırılmaya hazır* | *Çalıştırılmaya hazır* | *Çalıştırılmaya hazır* | *Çalıştırılmaya hazır* |
+| **Gemini** (`gemini-3.5-flash-lite` + `gemini-embedding-001` 768) | Cloud API (Free Tier) | **100.0%** *(12/12)* | **100.0%** *(8/8)* | **100.0%** *(4/4)* | **100.0%** *(4/4)* | **999 ms / 288 ms** |
+| **Local Ollama** (`qwen2.5:7b` + `nomic-embed-text` 768) | Ubuntu + RTX 5060 Ti (`--profile local-ai`) | *Ready to benchmark* | *Ready to benchmark* | *Ready to benchmark* | *Ready to benchmark* | *Ready to benchmark* |
 
 ---
 
-## Hızlı Başlangıç
+## Quick Start
 
-### 1. Ortam Değişkenlerini Hazırla
+### 1. Configure Environment Variables
 ```bash
 cp .env.example .env
-# .env içinde AI__GeminiApiKey, POSTGRES_PASSWORD ve REDIS_PASSWORD alanlarını doldur
+# Fill in AI__GeminiApiKey, POSTGRES_PASSWORD, and REDIS_PASSWORD in .env
 ```
 
-### 2. Tüm Yığını Docker Compose ile Başlat
+### 2. Run with Docker Compose
 ```bash
-# Seçenek A: Tüm servisler konteynerde (API: http://localhost:8080, Aspire: http://localhost:18888)
+# Option A: Full stack in containers (API: http://localhost:8080, Aspire: http://localhost:18888)
 docker compose up -d --build
 
-# Seçenek B: Yalnızca altyapı Docker'da, API lokalde hot-reload / geliştirme modunda (http://localhost:5018)
+# Option B: Infrastructure in Docker, API locally for development (http://localhost:5018)
 docker compose up -d postgres redis aspire-dashboard
 dotnet run --project src/DocuPulse.Api/DocuPulse.Api.csproj
 ```
 
-### 3. Lokal GPU (Ollama) Kıyaslaması (`--profile local-ai`)
+### 3. Local GPU Benchmarking with Ollama (`--profile local-ai`)
 ```bash
 docker compose --profile local-ai up -d
 docker exec docupulse-ollama ollama pull nomic-embed-text
 docker exec docupulse-ollama ollama pull qwen2.5:7b
-# .env içinde: AI__Provider=Ollama, AI__ChatModel=qwen2.5:7b, AI__EmbeddingModel=nomic-embed-text
+# In .env: AI__Provider=Ollama, AI__ChatModel=qwen2.5:7b, AI__EmbeddingModel=nomic-embed-text
 ```
 
 ---
 
-## HTTP API Kullanımı
+## HTTP API Reference
 
-| Metot & Yol | Güvenlik | Açıklama |
+| Method & Route | Protection | Description |
 |---|---|---|
-| `GET /health` | Açık | PostgreSQL (`pgvector`) ve Redis (`PING`) sağlık durumu |
-| `POST /api/documents` | Rate Limit + Opsiyonel `X-Api-Key` | PDF/Markdown asenkron yükleme (`202 Accepted` + `Channel<T>` worker, `?sync=true` senkron opsiyonlu, SHA-256 idempotency) |
-| `GET /api/documents` | Rate Limit | İndekslenmiş dokümanları listeler |
-| `GET /api/documents/{id}` | Rate Limit | Tek doküman detayı |
-| `DELETE /api/documents/{id}` | Rate Limit + Opsiyonel `X-Api-Key` | Dokümanı cascade siler ve Redis cache versiyonunu artırır |
-| `POST /api/search` | Rate Limit | Yalnızca Hybrid Search (RRF) sonuçlarını döner |
-| `POST /api/chat/stream` | Rate Limit | Conversational Query Rewriting (`history`) + Semantic Cache + Hybrid RRF + Small-to-Big Neighbor Expand + Citation yanıtını SSE ile akıtır |
+| `GET /health` | Open | Live PostgreSQL (`pgvector`) and Redis (`PING`) health check |
+| `POST /api/documents` | Rate Limit + Optional `X-Api-Key` | Async PDF/Markdown ingestion (`202 Accepted` via `Channel<T>` worker, optional `?sync=true`, SHA-256 idempotency) |
+| `GET /api/documents` | Rate Limit | Lists indexed documents and processing status |
+| `GET /api/documents/{id}` | Rate Limit | Retrieves a single document summary |
+| `DELETE /api/documents/{id}` | Rate Limit + Optional `X-Api-Key` | Cascade-deletes document/chunks and increments Redis cache version |
+| `POST /api/search` | Rate Limit | Executes Hybrid Search (`pgvector` + `tsvector` + RRF) without LLM generation |
+| `POST /api/chat/stream` | Rate Limit | Streams grounded RAG answers over SSE with optional multi-turn `history`, Semantic Cache, Neighbor Expansion, and citations |
 
-### Örnek Komutlar (PowerShell)
+### Example Requests (PowerShell)
 ```powershell
-# 1) Doküman yükle (202 Accepted ile Channel<T> kuyruğuna alır; ?sync=true senkron mod)
+# 1) Upload document (returns 202 Accepted via Channel<T> worker; add ?sync=true for synchronous mode)
 curl.exe -i -F "file=@evals/corpus/api_error_codes.md" -F "tags=api,errors" http://localhost:8080/api/documents
 
-# 2) Hybrid Search (Hata kodu + anlamsal RRF)
+# 2) Hybrid Search (exact error code + semantic RRF)
 '{"query":"ERR-4092","topK":3}' | curl.exe -s -X POST "http://localhost:8080/api/search" -H "Content-Type: application/json" --data-binary "@-"
 
-# 3) Canlı SSE Streaming + Citation + Semantic Cache
-'{"question":"ERR-4092 hatasının sebebi ve çözüm adımları nedir?"}' | curl.exe -N -i -X POST "http://localhost:8080/api/chat/stream" -H "Content-Type: application/json" --data-binary "@-"
+# 3) Live SSE Streaming + Citation + Semantic Cache
+'{"question":"What causes ERR-4092 and how should we retry it?"}' | curl.exe -N -i -X POST "http://localhost:8080/api/chat/stream" -H "Content-Type: application/json" --data-binary "@-"
 
-# 4) Çok turlu takip sorusu (Conversational Query Rewriting — stateless history)
-'{"question":"Peki kaç kez tekrar denemeliyiz?","history":[{"role":"user","content":"ERR-4092 nedir?"},{"role":"assistant","content":"ERR-4092 geçici kota aşımı hatasıdır."}]}' | curl.exe -N -i -X POST "http://localhost:8080/api/chat/stream" -H "Content-Type: application/json" --data-binary "@-"
+# 4) Multi-turn follow-up (Conversational Query Rewriting with stateless client history)
+'{"question":"How many times should we retry it?","history":[{"role":"user","content":"What is ERR-4092?"},{"role":"assistant","content":"ERR-4092 indicates a temporary upstream quota limit."}]}' | curl.exe -N -i -X POST "http://localhost:8080/api/chat/stream" -H "Content-Type: application/json" --data-binary "@-"
 ```
 
 ---
 
-## MCP Sunucusu Entegrasyonu (`DocuPulse.McpServer`)
+## MCP Server Integration (`DocuPulse.McpServer`)
 
-`DocuPulse.McpServer`, resmi C# **`ModelContextProtocol`** SDK'sı üzerinden `stdio` transport ile şu salt-okunur yetenekleri açar:
+`DocuPulse.McpServer` uses the official C# **`ModelContextProtocol`** SDK over `stdio` to expose strictly read-only capabilities:
 - **Tools:** `search_knowledge_base(query, topK, documentFilter)`, `list_documents()`, `get_document_chunk(documentId, chunkIndex)`
 - **Resources:** `docupulse://documents`, `docupulse://documents/{id}`
 
-**Antigravity / Cursor / VS Code / Claude Desktop** `mcpServers` konfigürasyon örneği:
+**Antigravity / Cursor / VS Code / Claude Desktop** `mcpServers` configuration:
 
 ```json
 {
   "mcpServers": {
     "docupulse": {
-      "command": "<REPO_YOLU>/src/DocuPulse.McpServer/bin/Release/net10.0/DocuPulse.McpServer.exe"
+      "command": "<REPO_PATH>/src/DocuPulse.McpServer/bin/Release/net10.0/DocuPulse.McpServer.exe"
     }
   }
 }
 ```
-> *Not: Önce tek seferlik `dotnet build src/DocuPulse.McpServer/DocuPulse.McpServer.csproj -c Release` çalıştırın. `DocuPulse.McpServer`, `stdio` modunda tüm logları `stderr`'e yönlendirir; `stdout` yalnızca saf JSON-RPC 2.0 çerçeveleri için temiz tutulur.*
+> *Note: Build once with `dotnet build src/DocuPulse.McpServer/DocuPulse.McpServer.csproj -c Release`. All diagnostics are routed to `stderr` so `stdout` stays 100% clean for JSON-RPC 2.0 frames.*
 
 ---
 
-## Test ve Değerlendirme Komutları
+## Testing & Evaluation
 
 ```powershell
-# 1) 60 Offline Unit Test (Docker / API gerektirmez)
+# 1) 60 Offline Unit Tests (no Docker or external API required)
 dotnet test tests/DocuPulse.UnitTests/DocuPulse.UnitTests.csproj
 
-# 2) 4 Testcontainers Entegrasyon Testi (gerçek pgvector + Redis konteynerleri, API anahtarı gerektirmez)
+# 2) 4 Testcontainers Integration Tests (real pgvector + Redis containers, deterministic fake AI)
 dotnet test tests/DocuPulse.IntegrationTests/DocuPulse.IntegrationTests.csproj
 
-# 3) 16 Vakalık Canlı RAG Eval Benchmark (seçili Gemini veya Ollama sağlayıcısı ile)
+# 3) 16-Case Live RAG Eval Benchmark (runs against configured Gemini or Ollama provider)
 dotnet test tests/DocuPulse.EvalTests/DocuPulse.EvalTests.csproj --filter "Category=Eval" --logger "console;verbosity=detailed"
 ```
 
 ---
 
-## Dokümantasyon
-- [Proje Tanımı ve Teknik Gereksinimler](docs/PROJE_TANIMI_VE_TEKNIK_GEREKSINIMLER.md)
-- [Teknik Mimari ve Güvenlik Rehberi](docs/MIMARI_VE_GUVENLIK_REHBERI.md)
-- [Agent Çalışma Standartları ve Öğrenme Protokolü](docs/AGENT_CALISMA_STANDARTLARI.md)
+## Project Documentation (Turkish)
+- [Project Specification & Technical Requirements](docs/PROJE_TANIMI_VE_TEKNIK_GEREKSINIMLER.md)
+- [Architecture & Security Guide](docs/MIMARI_VE_GUVENLIK_REHBERI.md)
+- [Engineering & Learning Workflow Standards](docs/AGENT_CALISMA_STANDARTLARI.md)
