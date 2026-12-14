@@ -1,3 +1,4 @@
+using DocuPulse.Api.Background;
 using DocuPulse.Api.Endpoints;
 using DocuPulse.Api.Observability;
 using DocuPulse.Api.Security;
@@ -21,6 +22,9 @@ builder.Services.Configure<SecurityOptions>(builder.Configuration.GetSection(Sec
 
 // 3. Çekirdek DocuPulse servisleri (AI, pgvector, Redis Semantic Cache, Ingestion, Search, RAG)
 builder.Services.AddDocuPulseServices(builder.Configuration);
+
+// 4. Arka plan doküman indeksleme işçisi (Channel<T> + BackgroundService)
+builder.Services.AddHostedService<DocumentIngestionWorker>();
 
 WebApplication app = builder.Build();
 

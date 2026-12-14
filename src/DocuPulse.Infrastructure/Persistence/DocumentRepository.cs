@@ -230,6 +230,119 @@ public sealed class DocumentRepository : IDocumentRepository
         }
     }
 
+    public async Task InsertProcessingAsync(
+        Document document,
+        CancellationToken cancellationToken = default)
+    {
+        const string sql = """
+            INSERT INTO documents (
+                id, file_name, content_type, file_size_bytes, content_sha256,
+                page_count, chunk_count, tags, embedding_model, status, created_at
+            )
+            VALUES (
+                @Id, @FileName, @ContentType, @FileSizeBytes, @ContentSha256,
+                @PageCount, @ChunkCount, @Tags, @EmbeddingModel, @Status, @CreatedAt
+            );
+            """;
+
+        await using NpgsqlConnection conn = await _dataSource.OpenConnectionAsync(cancellationToken);
+        await conn.ExecuteAsync(new CommandDefinition(
+            sql,
+            new
+            {
+                document.Id,
+                document.FileName,
+                document.ContentType,
+                document.FileSizeBytes,
+                ContentSha256 = document.ContentSha256.Value,
+                document.PageCount,
+                document.ChunkCount,
+                Tags = document.Tags.Select(t => t.Value).ToArray(),
+                document.EmbeddingModel,
+                Status = document.Status.ToString(),
+                document.CreatedAt
+            },
+            cancellationToken: cancellationToken));
+    }
+
+    public async Task<bool> CompleteProcessingAsync(
+        Guid documentId,
+        IReadOnlyList<DocumentChunk> chunks,
+        CancellationToken cancellationToken = default)
+    {
+        const string updateDocumentSql = """
+            UPDATE documents
+            SET chunk_count = @ChunkCount,
+                status = 'Ready'
+            WHERE id = @Id;
+            """;
+
+        const string insertChunkSql = """
+            INSERT INTO document_chunks (
+                document_id, chunk_index, page_number, section_title,
+                content, token_estimate, embedding_model, embedding, created_at
+            )
+            VALUES (
+                @DocumentId, @ChunkIndex, @PageNumber, @SectionTitle,
+                @Content, @TokenEstimate, @EmbeddingModel, @Embedding, @CreatedAt
+            );
+            """;
+
+        await using NpgsqlConnection conn = await _dataSource.OpenConnectionAsync(cancellationToken);
+        await using NpgsqlTransaction tx = await conn.BeginTransactionAsync(cancellationToken);
+
+        try
+        {
+            // İşlem sırasında belge silindiyse chunk eklemeden temizce vazgeç
+            int updated = await conn.ExecuteAsync(new CommandDefinition(
+                updateDocumentSql,
+                new { Id = documentId, ChunkCount = chunks.Count },
+                transaction: tx,
+                cancellationToken: cancellationToken));
+
+            if (updated == 0)
+            {
+                await tx.RollbackAsync(cancellationToken);
+                return false;
+            }
+
+            var chunkParams = chunks.Select(c => new
+            {
+                c.DocumentId,
+                c.ChunkIndex,
+                c.PageNumber,
+                c.SectionTitle,
+                c.Content,
+                c.TokenEstimate,
+                c.EmbeddingModel,
+                Embedding = new Vector(c.Embedding),
+                c.CreatedAt
+            });
+
+            await conn.ExecuteAsync(new CommandDefinition(
+                insertChunkSql,
+                chunkParams,
+                transaction: tx,
+                cancellationToken: cancellationToken));
+
+            await tx.CommitAsync(cancellationToken);
+            return true;
+        }
+        catch
+        {
+            await tx.RollbackAsync(cancellationToken);
+            throw;
+        }
+    }
+
+    public async Task MarkFailedAsync(Guid documentId, CancellationToken cancellationToken = default)
+    {
+        const string sql = "UPDATE documents SET status = 'Failed' WHERE id = @Id;";
+
+        await using NpgsqlConnection conn = await _dataSource.OpenConnectionAsync(cancellationToken);
+        await conn.ExecuteAsync(new CommandDefinition(sql, new { Id = documentId }, cancellationToken: cancellationToken));
+    }
+
     public async Task<bool> DeleteAsync(Guid id, CancellationToken cancellationToken = default)
     {
         const string sql = "DELETE FROM documents WHERE id = @Id;";

@@ -27,6 +27,19 @@ public interface IDocumentRepository
         IReadOnlyList<DocumentChunk> chunks,
         CancellationToken cancellationToken = default);
 
+    Task InsertProcessingAsync(
+        Document document,
+        CancellationToken cancellationToken = default);
+
+    Task<bool> CompleteProcessingAsync(
+        Guid documentId,
+        IReadOnlyList<DocumentChunk> chunks,
+        CancellationToken cancellationToken = default);
+
+    Task MarkFailedAsync(
+        Guid documentId,
+        CancellationToken cancellationToken = default);
+
     Task<bool> DeleteAsync(
         Guid id,
         CancellationToken cancellationToken = default);

@@ -11,7 +11,8 @@
 - **Provider-Agnostic `Microsoft.Extensions.AI` + Sabit `vector(768)`:** Tek `.env` ayarıyla bulut (**Google `Google.GenAI`** — `gemini-embedding-001` Matryoshka `768`) ↔ lokal GPU (**`OllamaSharp`** — `nomic-embed-text` `768`) geçişi; `429`/`503` için **Exponential Backoff + Jitter** (`DelegatingChatClient` / `DelegatingEmbeddingGenerator`).
 - **Redis Semantic Cache & O(1) Versiyonlu Invalidation:** L2-normalize 768-dim vektörler üzerinde `>= 0.94` Cosine Similarity ile LLM'e gitmeden yanıt (`X-Cache: HIT`); doküman ekleme/silmede `KEYS *` kullanmadan **`INCR docupulse:cache:version`** ile anında invalidation ve graceful degradation.
 - **4 Katmanlı Güvenlik (Defense-in-Depth):** Bellek içi magic-byte (`%PDF-`) / 10 MB / max 500 chunk doğrulama, **Indirect Prompt Injection XML karantina izolasyonu** (`<retrieved_documents>` + XML entity escaping), zorunlu Citation & Refusal, salt-okunur MCP (`stdout` izolasyonu + parametre sınırları), IP bazlı Sliding Window Rate Limiting ve timing-attack korumalı (`FixedTimeEquals`) `X-Api-Key`.
-- **Production Observability & Test Altyapısı:** OpenTelemetry custom spans (`rag.embedding.generate` → `rag.cache.lookup` → `rag.search.hybrid_rrf` → `rag.llm.stream` + TTFT) ve `Meter` metrikleri → **`.NET Aspire Dashboard`**, Serilog JSON (`TraceId` korelasyonlu), `rag_query_logs`, **47 Offline Unit Test**, **Testcontainers** (`pgvector` + `redis`) entegrasyon testleri ve **16 vakalık otomatik RAG Eval Benchmark**.
+- **Asenkron Doküman İşleme (`Channel<T>` + `BackgroundService`) & Sohbet Hafızası:** `POST /api/documents` dosyayı doğrulayıp parçaladıktan sonra sınırlı kapasiteli (`bounded`) bellek içi `System.Threading.Channels` kuyruğuna bırakarak anında `202 Accepted` döner (`DocumentIngestionWorker` arka planda embedding + DB kaydı + cache invalidation tamamlar); çok turlu takip sorularında ise `ConversationalQueryRewriter` (`rag.query.rewrite`) geçmişten bağımsız arama sorgusu üreterek Redis Semantic Cache'i bozmadan sohbet sürekliliği sağlar.
+- **Production Observability & Test Altyapısı:** OpenTelemetry custom spans (`rag.query.rewrite` → `rag.embedding.generate` → `rag.cache.lookup` → `rag.search.hybrid_rrf` → `rag.llm.stream` + `rag.ingestion.background_worker`) ve `Meter` metrikleri → **`.NET Aspire Dashboard`**, Serilog JSON (`TraceId` korelasyonlu), `rag_query_logs`, **55 Offline Unit Test**, **Testcontainers** (`pgvector` + `redis`) entegrasyon testleri ve **16 vakalık otomatik RAG Eval Benchmark**.
 
 ---
 
@@ -77,7 +78,7 @@ docker exec docupulse-ollama ollama pull qwen2.5:7b
 | Metot & Yol | Güvenlik | Açıklama |
 |---|---|---|
 | `GET /health` | Açık | PostgreSQL (`pgvector`) ve Redis (`PING`) sağlık durumu |
-| `POST /api/documents` | Rate Limit + Opsiyonel `X-Api-Key` | PDF/Markdown yükleme (magic-byte, 10 MB, SHA-256 idempotency) |
+| `POST /api/documents` | Rate Limit + Opsiyonel `X-Api-Key` | PDF/Markdown asenkron yükleme (`202 Accepted` + `Channel<T>` worker, `?sync=true` senkron opsiyonlu, SHA-256 idempotency) |
 | `GET /api/documents` | Rate Limit | İndekslenmiş dokümanları listeler |
 | `GET /api/documents/{id}` | Rate Limit | Tek doküman detayı |
 | `DELETE /api/documents/{id}` | Rate Limit + Opsiyonel `X-Api-Key` | Dokümanı cascade siler ve Redis cache versiyonunu artırır |

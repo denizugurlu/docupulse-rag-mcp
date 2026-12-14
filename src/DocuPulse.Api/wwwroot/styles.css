@@ -442,6 +442,16 @@ textarea {
   color: #2d5a46;
 }
 
+.doc-status-processing {
+  color: var(--state-cache);
+  font-weight: 600;
+}
+
+.doc-status-failed {
+  color: var(--state-refusal);
+  font-weight: 600;
+}
+
 .doc-confirm-delete {
   margin-top: 6px;
   padding-top: 6px;

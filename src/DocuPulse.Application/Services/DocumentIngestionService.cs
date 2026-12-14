@@ -19,6 +19,7 @@ public sealed class DocumentIngestionService
     private readonly IDocumentRepository _documentRepository;
     private readonly ISemanticCacheService _semanticCache;
     private readonly IAiModelInfo _modelInfo;
+    private readonly IDocumentIngestionQueue? _ingestionQueue;
 
     public DocumentIngestionService(
         DocumentUploadValidator uploadValidator,
@@ -27,7 +28,8 @@ public sealed class DocumentIngestionService
         IEmbeddingGenerator<string, Embedding<float>> embeddingGenerator,
         IDocumentRepository documentRepository,
         ISemanticCacheService semanticCache,
-        IAiModelInfo modelInfo)
+        IAiModelInfo modelInfo,
+        IDocumentIngestionQueue? ingestionQueue = null)
     {
         _uploadValidator = uploadValidator;
         _parsers = parsers.ToDictionary(p => p.SupportedContentType, StringComparer.OrdinalIgnoreCase);
@@ -36,11 +38,143 @@ public sealed class DocumentIngestionService
         _documentRepository = documentRepository;
         _semanticCache = semanticCache;
         _modelInfo = modelInfo;
+        _ingestionQueue = ingestionQueue;
+    }
+
+    /// <summary>
+    /// Dosyayı doğrulayıp parçalara ayırdıktan sonra PostgreSQL'e Processing durumunda kaydeder
+    /// ve ağır embedding işlemini Channel&lt;T&gt; arka plan kuyruğuna bırakarak anında döner (202 Accepted).
+    /// </summary>
+    public async Task<Result<IngestDocumentResponse>> EnqueueIngestionAsync(
+        IngestDocumentRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        if (_ingestionQueue is null)
+        {
+            return await IngestAsync(request, cancellationToken);
+        }
+
+        Result<PreparedIngestion> prepared = await PrepareAsync(request, cancellationToken);
+        if (prepared.IsFailure)
+        {
+            return prepared.Error;
+        }
+
+        if (prepared.Value.ExistingDocument is not null)
+        {
+            return ToResponse(prepared.Value.ExistingDocument, alreadyExists: true);
+        }
+
+        Document document = prepared.Value.Document!;
+        IReadOnlyList<TextChunkDraft> drafts = prepared.Value.Drafts!;
+
+        await _documentRepository.InsertProcessingAsync(document, cancellationToken);
+
+        var job = new DocumentIngestionJob(document.Id, document.FileName, drafts);
+        if (!_ingestionQueue.TryEnqueue(job))
+        {
+            // Backpressure: kuyruk doluysa yetim Processing satırını temizle ve 502/503 döndür
+            await _documentRepository.DeleteAsync(document.Id, CancellationToken.None);
+            return Error.ExternalService(
+                "Ingestion.QueueFull",
+                "Doküman işleme kuyruğu şu an dolu. Lütfen birkaç saniye sonra tekrar deneyin.");
+        }
+
+        return ToResponse(document, alreadyExists: false);
+    }
+
+    /// <summary>
+    /// Arka plan BackgroundService işçisi tarafından çağrılır: kuyruktaki işin embedding'lerini üretir,
+    /// chunk'ları PostgreSQL'e yazar, durumu Ready yapar ve Redis önbelleğini temizler.
+    /// </summary>
+    public async Task ProcessQueuedJobAsync(
+        DocumentIngestionJob job,
+        CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            Result<List<DocumentChunk>> chunksResult = await GenerateChunksWithEmbeddingsAsync(
+                job.DocumentId,
+                job.Drafts,
+                cancellationToken);
+
+            if (chunksResult.IsFailure)
+            {
+                await _documentRepository.MarkFailedAsync(job.DocumentId, CancellationToken.None);
+                throw new InvalidOperationException($"{chunksResult.Error.Code}: {chunksResult.Error.Message}");
+            }
+
+            bool completed = await _documentRepository.CompleteProcessingAsync(
+                job.DocumentId,
+                chunksResult.Value,
+                cancellationToken);
+
+            if (completed)
+            {
+                await _semanticCache.InvalidateAsync(cancellationToken);
+            }
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            await _documentRepository.MarkFailedAsync(job.DocumentId, CancellationToken.None);
+            throw;
+        }
+        catch
+        {
+            await _documentRepository.MarkFailedAsync(job.DocumentId, CancellationToken.None);
+            throw;
+        }
     }
 
     public async Task<Result<IngestDocumentResponse>> IngestAsync(
         IngestDocumentRequest request,
         CancellationToken cancellationToken = default)
+    {
+        Result<PreparedIngestion> prepared = await PrepareAsync(request, cancellationToken);
+        if (prepared.IsFailure)
+        {
+            return prepared.Error;
+        }
+
+        if (prepared.Value.ExistingDocument is not null)
+        {
+            return ToResponse(prepared.Value.ExistingDocument, alreadyExists: true);
+        }
+
+        Document document = prepared.Value.Document!;
+        IReadOnlyList<TextChunkDraft> drafts = prepared.Value.Drafts!;
+
+        // Parçaları 20'şerli toplu gruplar (batch) hâlinde 768-dim vektöre çevir
+        Result<List<DocumentChunk>> chunksResult = await GenerateChunksWithEmbeddingsAsync(
+            document.Id,
+            drafts,
+            cancellationToken);
+
+        if (chunksResult.IsFailure)
+        {
+            return chunksResult.Error;
+        }
+
+        List<DocumentChunk> domainChunks = chunksResult.Value;
+
+        // Dokümanı Ready olarak işaretle ve tek atomik PostgreSQL transaction'ında kaydet
+        Result readyResult = document.MarkReady(domainChunks.Count);
+        if (readyResult.IsFailure)
+        {
+            return readyResult.Error;
+        }
+
+        await _documentRepository.SaveWithChunksAsync(document, domainChunks, cancellationToken);
+
+        // Bilgi tabanı güncellendi -> Redis Semantic Cache versiyonunu artır (bayat yanıtları önle)
+        await _semanticCache.InvalidateAsync(cancellationToken);
+
+        return ToResponse(document, alreadyExists: false);
+    }
+
+    private async Task<Result<PreparedIngestion>> PrepareAsync(
+        IngestDocumentRequest request,
+        CancellationToken cancellationToken)
     {
         // 1. Uzantı, magic-byte (%PDF-), 10 MB boyut ve UTF-8 güvenlik doğrulaması
         Result<ValidatedDocumentFile> validation = _uploadValidator.Validate(request.FileName, request.Content.Span);
@@ -74,7 +208,7 @@ public sealed class DocumentIngestionService
 
         if (existing is not null)
         {
-            return ToResponse(existing, alreadyExists: true);
+            return new PreparedIngestion(ExistingDocument: existing, Document: null, Drafts: null);
         }
 
         // 4. İçerik türüne uygun parser'ı seç (PdfPig veya Markdown)
@@ -98,9 +232,7 @@ public sealed class DocumentIngestionService
             return chunksResult.Error;
         }
 
-        IReadOnlyList<TextChunkDraft> drafts = chunksResult.Value;
-
-        // 6. Domain Document nesnesini oluştur
+        // 6. Domain Document nesnesini Processing durumunda oluştur
         Result<Document> docResult = Document.Create(
             fileName: validation.Value.SafeFileName,
             contentType: validation.Value.ContentType,
@@ -115,9 +247,14 @@ public sealed class DocumentIngestionService
             return docResult.Error;
         }
 
-        Document document = docResult.Value;
+        return new PreparedIngestion(ExistingDocument: null, Document: docResult.Value, Drafts: chunksResult.Value);
+    }
 
-        // 7. Parçaları 20'şerli toplu gruplar (batch) hâlinde 768-dim vektöre çevir
+    private async Task<Result<List<DocumentChunk>>> GenerateChunksWithEmbeddingsAsync(
+        Guid documentId,
+        IReadOnlyList<TextChunkDraft> drafts,
+        CancellationToken cancellationToken)
+    {
         var domainChunks = new List<DocumentChunk>(drafts.Count);
 
         for (int offset = 0; offset < drafts.Count; offset += EmbeddingBatchSize)
@@ -141,7 +278,7 @@ public sealed class DocumentIngestionService
             {
                 TextChunkDraft draft = batchDrafts[i];
                 Result<DocumentChunk> chunkEntity = DocumentChunk.Create(
-                    documentId: document.Id,
+                    documentId: documentId,
                     chunkIndex: draft.ChunkIndex,
                     content: draft.Content,
                     tokenEstimate: draft.TokenEstimate,
@@ -159,20 +296,13 @@ public sealed class DocumentIngestionService
             }
         }
 
-        // 8. Dokümanı Ready olarak işaretle ve tek atomik PostgreSQL transaction'ında kaydet
-        Result readyResult = document.MarkReady(domainChunks.Count);
-        if (readyResult.IsFailure)
-        {
-            return readyResult.Error;
-        }
-
-        await _documentRepository.SaveWithChunksAsync(document, domainChunks, cancellationToken);
-
-        // 9. Bilgi tabanı güncellendi -> Redis Semantic Cache versiyonunu artır (bayat yanıtları önle)
-        await _semanticCache.InvalidateAsync(cancellationToken);
-
-        return ToResponse(document, alreadyExists: false);
+        return domainChunks;
     }
+
+    private sealed record PreparedIngestion(
+        Document? ExistingDocument,
+        Document? Document,
+        IReadOnlyList<TextChunkDraft>? Drafts);
 
     public async Task<IReadOnlyList<DocumentSummaryDto>> ListAsync(CancellationToken cancellationToken = default)
     {
@@ -220,5 +350,6 @@ public sealed class DocumentIngestionService
         Tags: doc.Tags.Select(t => t.Value).ToList(),
         EmbeddingModel: doc.EmbeddingModel,
         AlreadyExists: alreadyExists,
-        CreatedAt: doc.CreatedAt);
+        CreatedAt: doc.CreatedAt,
+        Status: doc.Status.ToString());
 }

@@ -1,3 +1,4 @@
+using DocuPulse.Application.Abstractions;
 using DocuPulse.Domain.Entities;
 
 namespace DocuPulse.Application.Contracts;
@@ -17,7 +18,13 @@ public sealed record IngestDocumentResponse(
     IReadOnlyList<string> Tags,
     string EmbeddingModel,
     bool AlreadyExists,
-    DateTimeOffset CreatedAt);
+    DateTimeOffset CreatedAt,
+    string Status = "Ready");
+
+public sealed record DocumentIngestionJob(
+    Guid DocumentId,
+    string FileName,
+    IReadOnlyList<TextChunkDraft> Drafts);
 
 public sealed record DocumentSummaryDto(
     Guid Id,

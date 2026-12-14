@@ -4,6 +4,7 @@ using DocuPulse.Application.Options;
 using DocuPulse.Application.Security;
 using DocuPulse.Application.Services;
 using DocuPulse.Infrastructure.AI;
+using DocuPulse.Infrastructure.Background;
 using DocuPulse.Infrastructure.Caching;
 using DocuPulse.Infrastructure.Parsing;
 using DocuPulse.Infrastructure.Persistence;
@@ -89,7 +90,8 @@ public static class DependencyInjection
         services.AddSingleton<IDocumentParser, PdfPigDocumentParser>();
         services.AddSingleton<IDocumentParser, MarkdownDocumentParser>();
 
-        // 6. Application Core Services
+        // 6. Application Core Services & Bounded Channel Queue
+        services.AddSingleton<IDocumentIngestionQueue>(_ => new ChannelDocumentIngestionQueue());
         services.AddSingleton<DocumentUploadValidator>();
         services.AddSingleton<ITextChunker>(sp =>
             new RecursiveTextChunker(sp.GetRequiredService<IOptions<ChunkingOptions>>().Value));

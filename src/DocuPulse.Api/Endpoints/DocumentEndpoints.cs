@@ -36,6 +36,7 @@ public static class DocumentEndpoints
     private static async Task<IResult> UploadDocumentAsync(
         IFormFile file,
         [FromForm] string? tags,
+        [FromQuery] bool? sync,
         DocumentIngestionService ingestionService,
         CancellationToken cancellationToken)
     {
@@ -56,17 +57,24 @@ public static class DocumentEndpoints
             ? null
             : tags.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).ToList();
 
-        Result<IngestDocumentResponse> result = await ingestionService.IngestAsync(
-            new IngestDocumentRequest(file.FileName, contentBytes, parsedTags),
-            cancellationToken);
+        var request = new IngestDocumentRequest(file.FileName, contentBytes, parsedTags);
+
+        Result<IngestDocumentResponse> result = sync == true
+            ? await ingestionService.IngestAsync(request, cancellationToken)
+            : await ingestionService.EnqueueIngestionAsync(request, cancellationToken);
 
         if (result.IsFailure)
         {
             return ToProblemResult(result.Error);
         }
 
-        return result.Value.AlreadyExists
-            ? Results.Ok(result.Value)
+        if (result.Value.AlreadyExists)
+        {
+            return Results.Ok(result.Value);
+        }
+
+        return string.Equals(result.Value.Status, "Processing", StringComparison.OrdinalIgnoreCase)
+            ? Results.Accepted($"/api/documents/{result.Value.Id}", result.Value)
             : Results.Created($"/api/documents/{result.Value.Id}", result.Value);
     }
 

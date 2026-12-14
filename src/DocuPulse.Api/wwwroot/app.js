@@ -9,6 +9,7 @@
     activeDocument: null, // { id, fileName }
     pendingDeleteId: null,
     activeStreamController: null,
+    pollTimerId: null,
     chatHistory: [], // [{ role: 'user' | 'assistant', content: string }]
     apiKey: localStorage.getItem(API_KEY_STORAGE) || ''
   };
@@ -222,9 +223,23 @@
 
       updateScopeUI();
       renderDocuments();
+      syncProcessingPoll();
     } catch (err) {
       el.docsCountLabel.textContent = 'Hata';
       el.documentsList.innerHTML = `<div class="doc-empty">Belgeler yüklenemedi (${escapeHtml(err.message)}).</div>`;
+    }
+  }
+
+  function syncProcessingPoll() {
+    const hasProcessing = state.documents.some(
+      (d) => String(d.status || '').toLowerCase() === 'processing'
+    );
+
+    if (hasProcessing && !state.pollTimerId) {
+      state.pollTimerId = window.setInterval(loadDocuments, 1500);
+    } else if (!hasProcessing && state.pollTimerId) {
+      window.clearInterval(state.pollTimerId);
+      state.pollTimerId = null;
     }
   }
 
@@ -268,6 +283,13 @@
         const isActive = state.activeDocument?.id === doc.id;
         const isConfirming = state.pendingDeleteId === doc.id;
         const ext = doc.fileName.toLowerCase().endsWith('.pdf') ? 'PDF' : 'MD';
+        const statusLower = String(doc.status || 'Ready').toLowerCase();
+        const statusMeta =
+          statusLower === 'processing'
+            ? '<span class="doc-status-processing">İşleniyor...</span>'
+            : statusLower === 'failed'
+              ? '<span class="doc-status-failed">Hata</span>'
+              : `<span>${doc.chunkCount} parça</span>`;
 
         return `
           <div class="doc-row ${isActive ? 'is-active' : ''}" role="listitem">
@@ -287,7 +309,7 @@
             </div>
             <div class="doc-sub">
               <span>${ext}</span>
-              <span>${doc.chunkCount} parça</span>
+              ${statusMeta}
               <span>${formatBytes(doc.fileSizeBytes)}</span>
             </div>
             ${
@@ -381,6 +403,8 @@
 
       if (data.alreadyExists) {
         showUploadNotice('warning', `"${data.fileName}" zaten kütüphanende mevcut.`);
+      } else if (response.status === 202 || String(data.status || '').toLowerCase() === 'processing') {
+        showUploadNotice('success', `"${data.fileName}" kuyruğa alındı; arka planda indeksleniyor.`);
       } else {
         showUploadNotice('success', `"${data.fileName}" eklendi (${data.chunkCount} parça).`);
       }
