@@ -450,12 +450,22 @@
     return { article, refusalBanner, prose, sources, footer, techPanel, citations: [] };
   }
 
-  function renderSources(container, citations) {
-    if (!Array.isArray(citations) || citations.length === 0) return;
+  function normalizeForMatch(text) {
+    return String(text ?? '')
+      .replace(/&gt;/g, '>')
+      .toLocaleLowerCase('tr-TR')
+      .replace(/[^a-z0-9çğıöşü._-]+/g, ' ')
+      .trim();
+  }
 
-    // Deduplicate identical file + section labels for calm reading
+  function filterCitedSources(fullText, retrievedCitations) {
+    if (!Array.isArray(retrievedCitations) || retrievedCitations.length === 0) {
+      return [];
+    }
+
+    // Deduplicate identical file + section labels
     const seen = new Set();
-    const unique = citations.filter((c) => {
+    const unique = retrievedCitations.filter((c) => {
       const loc = c.pageNumber ? `s. ${c.pageNumber}` : c.sectionTitle || `parça #${c.chunkIndex}`;
       const key = `${c.fileName}::${loc}`;
       if (seen.has(key)) return false;
@@ -463,7 +473,74 @@
       return true;
     });
 
-    const chipsHtml = unique
+    const normalizedAnswer = String(fullText ?? '').replace(/&gt;/g, '>');
+    const bracketMatches = Array.from(
+      normalizedAnswer.matchAll(/\[([^\]\n]+?\.(?:pdf|md)[^\]\n]*)\]/gi),
+      (m) => m[1]
+    );
+
+    if (bracketMatches.length === 0) {
+      return unique.slice(0, 1);
+    }
+
+    const normBrackets = bracketMatches.map(normalizeForMatch);
+    const matched = [];
+    const matchedFileNames = new Set();
+
+    // Pass 1: Match both fileName AND specific page / section words
+    for (const c of unique) {
+      const normFile = normalizeForMatch(c.fileName);
+      const fileBrackets = normBrackets.filter((b) => b.includes(normFile));
+      if (fileBrackets.length === 0) continue;
+
+      matchedFileNames.add(normFile);
+
+      let locationMatched = false;
+      if (c.pageNumber) {
+        const pageStr = String(c.pageNumber);
+        locationMatched = fileBrackets.some(
+          (b) => b.includes(`s ${pageStr}`) || b.includes(`sayfa ${pageStr}`) || b.includes(`p ${pageStr}`)
+        );
+      } else if (c.sectionTitle) {
+        const leaf = c.sectionTitle.split('>').pop().trim();
+        const keywords = normalizeForMatch(leaf)
+          .split(' ')
+          .filter((w) => w.length >= 4 && w !== 've' && w !== 'ile' && w !== 'için');
+
+        if (keywords.length > 0) {
+          locationMatched = fileBrackets.some((b) => {
+            const hits = keywords.filter((kw) => b.includes(kw)).length;
+            return hits >= Math.ceil(keywords.length * 0.5);
+          });
+        }
+      }
+
+      if (locationMatched) {
+        matched.push(c);
+      }
+    }
+
+    // Pass 2: If a fileName was cited in brackets but no section keywords matched, keep its top-ranked chunk
+    for (const normFile of matchedFileNames) {
+      const alreadyHasFile = matched.some((c) => normalizeForMatch(c.fileName) === normFile);
+      if (!alreadyHasFile) {
+        const bestForFile = unique.find((c) => normalizeForMatch(c.fileName) === normFile);
+        if (bestForFile) matched.push(bestForFile);
+      }
+    }
+
+    return matched.length > 0 ? matched : unique.slice(0, 1);
+  }
+
+  function renderSources(container, citations, fullText) {
+    const cited = filterCitedSources(fullText, citations);
+    if (cited.length === 0) {
+      container.classList.add('hidden');
+      container.innerHTML = '';
+      return;
+    }
+
+    const chipsHtml = cited
       .map((c, idx) => {
         const rawLoc = c.pageNumber
           ? `Sayfa ${c.pageNumber}`
@@ -501,7 +578,7 @@
           return;
         }
 
-        const c = unique[idx];
+        const c = cited[idx];
         chip.setAttribute('aria-expanded', 'true');
         const fullLocation = c.pageNumber
           ? `Sayfa ${c.pageNumber}`
@@ -575,12 +652,34 @@
       ? `<button class="trace-copy-btn" type="button" data-trace="${escapeHtml(meta.traceId)}" title="Aspire Dashboard için TraceId kopyala">Trace: ${escapeHtml(meta.traceId.slice(0, 12))}</button>`
       : '';
 
+    const retrievedListHtml =
+      ui.citations.length > 0
+        ? `
+          <div class="tech-retrieved">
+            <span class="tech-retrieved-title">LLM'e gönderilen tüm parçalar (Top-${ui.citations.length}):</span>
+            ${ui.citations
+              .map((c, i) => {
+                const loc = c.pageNumber
+                  ? `s. ${c.pageNumber}`
+                  : c.sectionTitle
+                    ? c.sectionTitle.split('>').pop().trim()
+                    : `parça #${c.chunkIndex}`;
+                return `<span class="tech-retrieved-row">#${i + 1} ${escapeHtml(c.fileName)} · ${escapeHtml(loc)} (RRF ${Number(c.rrfScore || 0).toFixed(4)})</span>`;
+              })
+              .join('')}
+          </div>
+        `
+        : '';
+
     ui.techPanel.innerHTML = `
-      <span>${meta.cacheHit ? 'Cache HIT' : 'Cache MISS'}</span>
-      <span>${escapeHtml(meta.model || '')}</span>
-      <span>${escapeHtml(tokensText)}</span>
-      <span>${escapeHtml(topRrf)}</span>
-      ${traceBtn}
+      <div class="tech-metrics-row">
+        <span>${meta.cacheHit ? 'Cache HIT' : 'Cache MISS'}</span>
+        <span>${escapeHtml(meta.model || '')}</span>
+        <span>${escapeHtml(tokensText)}</span>
+        <span>${escapeHtml(topRrf)}</span>
+        ${traceBtn}
+      </div>
+      ${retrievedListHtml}
     `;
 
     const toggleBtn = ui.footer.querySelector('.details-toggle');
@@ -687,9 +786,13 @@
         scrollChatToBottom();
       } else if (eventName === 'citations') {
         ui.citations = Array.isArray(payload) ? payload : [];
-        renderSources(ui.sources, ui.citations);
+        renderSources(ui.sources, ui.citations, fullText);
       } else if (eventName === 'done') {
         ui.prose.innerHTML = formatAnswerHtml(fullText);
+        if (payload.refused) {
+          ui.sources.classList.add('hidden');
+          ui.sources.innerHTML = '';
+        }
         renderTurnFooter(ui, payload);
       } else if (eventName === 'error') {
         hasStreamError = true;
@@ -735,12 +838,18 @@
       }
 
       el.searchResults.innerHTML = data.results
-        .map(
-          (r, i) => `
+        .map((r, i) => {
+          const loc = r.pageNumber
+            ? `Sayfa ${r.pageNumber}`
+            : r.sectionTitle
+              ? r.sectionTitle.split('>').pop().trim()
+              : '';
+          return `
             <div class="result-item">
               <div class="result-head">
                 <span class="result-file">#${i + 1} · ${escapeHtml(r.fileName)} (#${r.chunkIndex})</span>
               </div>
+              ${loc ? `<div class="result-section">${escapeHtml(loc)}</div>` : ''}
               <div class="result-scores">
                 <span>Cosine ${Number(r.cosineSimilarity || 0).toFixed(3)}</span>
                 <span>FTS ${Number(r.ftsRankScore || 0).toFixed(4)}</span>
@@ -748,8 +857,8 @@
               </div>
               <pre class="result-snippet">${escapeHtml(r.content)}</pre>
             </div>
-          `
-        )
+          `;
+        })
         .join('');
     } catch (err) {
       el.searchResults.innerHTML = `<div class="inline-notice is-error">${escapeHtml(err.message)}</div>`;

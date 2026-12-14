@@ -1054,13 +1054,38 @@ textarea {
   background-color: var(--surface-canvas);
   border: 1px solid var(--border-subtle);
   display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 10px 16px;
+  flex-direction: column;
+  gap: 8px;
   font-family: var(--font-mono);
   font-size: var(--text-xs);
   font-variant-numeric: tabular-nums;
   color: var(--ink-secondary);
+}
+
+.tech-metrics-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 16px;
+}
+
+.tech-retrieved {
+  padding-top: 8px;
+  border-top: 1px solid var(--border-subtle);
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.tech-retrieved-title {
+  color: var(--ink-muted);
+}
+
+.tech-retrieved-row {
+  color: var(--ink-secondary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .trace-copy-btn {
@@ -1287,6 +1312,13 @@ textarea {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.result-section {
+  font-size: var(--text-xs);
+  font-weight: 500;
+  color: var(--accent-citation);
+  word-break: break-word;
 }
 
 .result-scores {
