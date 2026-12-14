@@ -32,8 +32,9 @@ public sealed class PdfPigDocumentParser : IDocumentParser
 
             foreach (Page page in pdf.GetPages())
             {
-                // ContentOrderTextExtractor kelime boşluklarını ve okuma sırasını ham page.Text'ten daha iyi korur
-                string pageText = ContentOrderTextExtractor.GetText(page);
+                // ContentOrderTextExtractor kelime boşluklarını ve okuma sırasını ham page.Text'ten daha iyi korur;
+                // PostgreSQL UTF-8 TEXT sütunlarını bozan NUL (\0) karakterlerini temizle
+                string pageText = ContentOrderTextExtractor.GetText(page).Replace("\0", string.Empty);
                 if (string.IsNullOrWhiteSpace(pageText))
                 {
                     continue;

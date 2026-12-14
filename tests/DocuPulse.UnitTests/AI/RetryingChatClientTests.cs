@@ -142,6 +142,32 @@ public sealed class RetryingChatClientTests
         Assert.Equal(2, recordedDelays.Count);
     }
 
+    [Fact]
+    public async Task RetryingEmbeddingGenerator_RespectsGeminiQuotaRetryDelayHint()
+    {
+        var recordedDelays = new List<TimeSpan>();
+        var fakeInner = new FakeQuotaEmbeddingGenerator(failuresBeforeSuccess: 1);
+
+        var sut = new RetryingEmbeddingGenerator(
+            fakeInner,
+            maxRetryAttempts: 3,
+            baseDelayMs: 100,
+            NullLogger<RetryingEmbeddingGenerator>.Instance,
+            delayAsync: (delay, _) =>
+            {
+                recordedDelays.Add(delay);
+                return Task.CompletedTask;
+            });
+
+        GeneratedEmbeddings<Embedding<float>> result = await sut.GenerateAsync(["Büyük PDF parçası"]);
+
+        Assert.Single(result);
+        Assert.Equal(2, fakeInner.CallCount);
+        Assert.Single(recordedDelays);
+        // Sunucu 9.56s bekle dediğinde (+1s tampon) en az 10 saniye beklemeli
+        Assert.True(recordedDelays[0].TotalSeconds >= 10.0);
+    }
+
     private sealed class FakeFlakyChatClient(int failuresBeforeSuccess, HttpStatusCode errorStatus) : IChatClient
     {
         public int CallCount { get; private set; }
@@ -206,4 +232,34 @@ public sealed class RetryingChatClientTests
         public object? GetService(Type serviceType, object? serviceKey = null) => null;
         public void Dispose() { }
     }
+
+    private sealed class FakeQuotaEmbeddingGenerator(int failuresBeforeSuccess)
+        : IEmbeddingGenerator<string, Embedding<float>>
+    {
+        public int CallCount { get; private set; }
+
+        public Task<GeneratedEmbeddings<Embedding<float>>> GenerateAsync(
+            IEnumerable<string> values,
+            EmbeddingGenerationOptions? options = null,
+            CancellationToken cancellationToken = default)
+        {
+            CallCount++;
+            if (CallCount <= failuresBeforeSuccess)
+            {
+                throw new ClientError(
+                    "You exceeded your current quota. Quota exceeded for metric: embed_content_free_tier_tokens. Please retry in 9.56s. {\"retryDelay\":\"9s\"}");
+            }
+
+            var embeddings = values
+                .Select(_ => new Embedding<float>(new float[DocumentChunk.ExpectedVectorDimensions]))
+                .ToList();
+
+            return Task.FromResult(new GeneratedEmbeddings<Embedding<float>>(embeddings));
+        }
+
+        public object? GetService(Type serviceType, object? serviceKey = null) => null;
+        public void Dispose() { }
+    }
+
+    private sealed class ClientError(string message) : Exception(message);
 }

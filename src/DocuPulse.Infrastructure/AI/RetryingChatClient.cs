@@ -39,7 +39,7 @@ public sealed class RetryingChatClient : DelegatingChatClient
             catch (Exception ex) when (attempt < _maxRetryAttempts && AiRetryPolicy.IsTransient(ex, cancellationToken))
             {
                 int retryNumber = attempt + 1;
-                TimeSpan delay = AiRetryPolicy.CalculateDelay(retryNumber, _baseDelayMs);
+                TimeSpan delay = AiRetryPolicy.CalculateDelay(retryNumber, _baseDelayMs, ex);
 
                 _logger.LogWarning(
                     ex,
@@ -81,7 +81,7 @@ public sealed class RetryingChatClient : DelegatingChatClient
                         AiRetryPolicy.IsTransient(ex, cancellationToken))
                     {
                         int retryNumber = attempt + 1;
-                        TimeSpan delay = AiRetryPolicy.CalculateDelay(retryNumber, _baseDelayMs);
+                        TimeSpan delay = AiRetryPolicy.CalculateDelay(retryNumber, _baseDelayMs, ex);
 
                         _logger.LogWarning(
                             ex,

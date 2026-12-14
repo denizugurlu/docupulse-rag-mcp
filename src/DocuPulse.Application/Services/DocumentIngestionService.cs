@@ -3,6 +3,7 @@ using DocuPulse.Application.Contracts;
 using DocuPulse.Application.Security;
 using DocuPulse.Domain.Common;
 using DocuPulse.Domain.Entities;
+using DocuPulse.Domain.Enums;
 using DocuPulse.Domain.ValueObjects;
 using Microsoft.Extensions.AI;
 
@@ -208,7 +209,15 @@ public sealed class DocumentIngestionService
 
         if (existing is not null)
         {
-            return new PreparedIngestion(ExistingDocument: existing, Document: null, Drafts: null);
+            if (existing.Status == DocumentStatus.Failed)
+            {
+                // Önceki denemede Failed kalmış belge yeniden yüklendiğinde temizleyip tekrar işle
+                await _documentRepository.DeleteAsync(existing.Id, cancellationToken);
+            }
+            else
+            {
+                return new PreparedIngestion(ExistingDocument: existing, Document: null, Drafts: null);
+            }
         }
 
         // 4. İçerik türüne uygun parser'ı seç (PdfPig veya Markdown)
