@@ -121,4 +121,51 @@ public sealed class HybridSearchRepository : IHybridSearchRepository
 
         return result;
     }
+
+    public async Task<IReadOnlyList<RetrievedChunkDto>> GetNeighborChunksAsync(
+        IReadOnlyList<ChunkWindowKey> keys,
+        CancellationToken cancellationToken = default)
+    {
+        if (keys.Count == 0)
+        {
+            return [];
+        }
+
+        const string sql = """
+            WITH requested AS (
+                SELECT *
+                FROM UNNEST(@DocumentIds::uuid[], @ChunkIndexes::int[]) AS t(document_id, chunk_index)
+            )
+            SELECT
+                c.id                  AS ChunkId,
+                c.document_id         AS DocumentId,
+                d.file_name           AS FileName,
+                c.chunk_index         AS ChunkIndex,
+                c.page_number         AS PageNumber,
+                c.section_title       AS SectionTitle,
+                c.content             AS Content,
+                0.0::DOUBLE PRECISION AS CosineSimilarity,
+                0.0::DOUBLE PRECISION AS FtsRankScore,
+                0.0::DOUBLE PRECISION AS RrfScore
+            FROM requested r
+            INNER JOIN document_chunks c
+                ON c.document_id = r.document_id
+               AND c.chunk_index = r.chunk_index
+            INNER JOIN documents d
+                ON d.id = c.document_id
+            WHERE d.status = 'Ready';
+            """;
+
+        Guid[] documentIds = keys.Select(k => k.DocumentId).ToArray();
+        int[] chunkIndexes = keys.Select(k => k.ChunkIndex).ToArray();
+
+        await using NpgsqlConnection conn = await _dataSource.OpenConnectionAsync(cancellationToken);
+        IEnumerable<RetrievedChunkDto> rows = await conn.QueryAsync<RetrievedChunkDto>(
+            new CommandDefinition(
+                sql,
+                new { DocumentIds = documentIds, ChunkIndexes = chunkIndexes },
+                cancellationToken: cancellationToken));
+
+        return rows.ToList();
+    }
 }

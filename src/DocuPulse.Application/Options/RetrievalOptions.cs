@@ -24,6 +24,19 @@ public sealed class RetrievalOptions : IValidatableObject
     [Range(0.0, 1.0, ErrorMessage = "Retrieval:MinRrfScore 0.0 ile 1.0 arasında olmalıdır.")]
     public double MinRrfScore { get; init; } = 0.005;
 
+    /// <summary>
+    /// Small-to-Big genişletme penceresi: bulunan her parçanın ±N komşu parçası (aynı belgeden)
+    /// LLM bağlamına eklenir. 0 verilirse komşu genişletme kapatılır.
+    /// </summary>
+    [Range(0, 3, ErrorMessage = "Retrieval:NeighborWindow 0 ile 3 arasında olmalıdır.")]
+    public int NeighborWindow { get; init; } = 1;
+
+    /// <summary>
+    /// Komşu genişletme sonrası LLM'e gönderilecek maksimum toplam parça sayısı (token bütçesi sınırı).
+    /// </summary>
+    [Range(1, 30, ErrorMessage = "Retrieval:MaxExpandedChunks 1 ile 30 arasında olmalıdır.")]
+    public int MaxExpandedChunks { get; init; } = 12;
+
     public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)
     {
         if (DefaultTopK > MaxTopK)

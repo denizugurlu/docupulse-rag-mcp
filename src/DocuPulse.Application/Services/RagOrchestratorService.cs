@@ -23,6 +23,7 @@ public sealed class RagOrchestratorService
     private readonly RetrievalOptions _retrievalOptions;
     private readonly IRagQueryLogRepository? _queryLogRepository;
     private readonly IQueryRewriter? _queryRewriter;
+    private readonly NeighborChunkExpander? _neighborExpander;
 
     public RagOrchestratorService(
         IEmbeddingGenerator<string, Embedding<float>> embeddingGenerator,
@@ -32,7 +33,8 @@ public sealed class RagOrchestratorService
         IAiModelInfo modelInfo,
         RetrievalOptions? retrievalOptions = null,
         IRagQueryLogRepository? queryLogRepository = null,
-        IQueryRewriter? queryRewriter = null)
+        IQueryRewriter? queryRewriter = null,
+        NeighborChunkExpander? neighborExpander = null)
     {
         _embeddingGenerator = embeddingGenerator;
         _semanticCache = semanticCache;
@@ -42,6 +44,7 @@ public sealed class RagOrchestratorService
         _retrievalOptions = retrievalOptions ?? new RetrievalOptions();
         _queryLogRepository = queryLogRepository;
         _queryRewriter = queryRewriter;
+        _neighborExpander = neighborExpander;
     }
 
     public async IAsyncEnumerable<RagStreamEvent> StreamAnswerAsync(
@@ -276,8 +279,22 @@ public sealed class RagOrchestratorService
             yield break;
         }
 
+        // 5.5. Small-to-Big komşu parça genişletmesi (±NeighborWindow komşuları tek batch sorguda ekle)
+        IReadOnlyList<RetrievedChunkDto> promptChunks = chunks;
+        if (_neighborExpander is not null && _retrievalOptions.NeighborWindow > 0)
+        {
+            using Activity? expandSpan = DocuPulseTelemetry.ActivitySource.StartActivity("rag.search.neighbor_expand");
+            expandSpan?.SetTag("retrieval.neighbor_window", _retrievalOptions.NeighborWindow);
+            expandSpan?.SetTag("retrieval.primary_chunks", chunks.Count);
+
+            promptChunks = await _neighborExpander.ExpandAsync(chunks, cancellationToken);
+
+            expandSpan?.SetTag("retrieval.expanded_chunks", promptChunks.Count);
+            expandSpan?.SetTag("retrieval.added_neighbors", Math.Max(0, promptChunks.Count - chunks.Count));
+        }
+
         // 6. XML karantina izolasyonlu prompt + Span 4: LLM Streaming
-        IReadOnlyList<ChatMessage> messages = RagPromptBuilder.BuildMessages(effectiveQuestion, chunks);
+        IReadOnlyList<ChatMessage> messages = RagPromptBuilder.BuildMessages(effectiveQuestion, promptChunks);
         var chatOptions = new ChatOptions { Temperature = 0.1f };
 
         var fullAnswer = new StringBuilder();
@@ -340,7 +357,7 @@ public sealed class RagOrchestratorService
 
         IReadOnlyList<CitationDto> citations = refused
             ? []
-            : chunks.Select(CitationDto.FromRetrievedChunk).ToList();
+            : promptChunks.Select(CitationDto.FromRetrievedChunk).ToList();
 
         if (!refused && !string.IsNullOrWhiteSpace(finalAnswerText))
         {
