@@ -1,10 +1,15 @@
 namespace DocuPulse.Application.Contracts;
 
+public sealed record ChatTurnDto(
+    string Role,
+    string Content);
+
 public sealed record RagChatRequest(
     string Question,
     int? TopK = null,
     string? DocumentFilter = null,
-    string? TagFilter = null);
+    string? TagFilter = null,
+    IReadOnlyList<ChatTurnDto>? History = null);
 
 public sealed record CitationDto(
     Guid DocumentId,
@@ -45,7 +50,8 @@ public sealed record RagDoneMetadata(
     string? TraceId,
     string Model,
     int? PromptTokens,
-    int? CompletionTokens);
+    int? CompletionTokens,
+    string? RewrittenQuery = null);
 
 public enum RagStreamEventType
 {

@@ -22,6 +22,7 @@ public sealed class RagOrchestratorService
     private readonly IAiModelInfo _modelInfo;
     private readonly RetrievalOptions _retrievalOptions;
     private readonly IRagQueryLogRepository? _queryLogRepository;
+    private readonly IQueryRewriter? _queryRewriter;
 
     public RagOrchestratorService(
         IEmbeddingGenerator<string, Embedding<float>> embeddingGenerator,
@@ -30,7 +31,8 @@ public sealed class RagOrchestratorService
         IChatClient chatClient,
         IAiModelInfo modelInfo,
         RetrievalOptions? retrievalOptions = null,
-        IRagQueryLogRepository? queryLogRepository = null)
+        IRagQueryLogRepository? queryLogRepository = null,
+        IQueryRewriter? queryRewriter = null)
     {
         _embeddingGenerator = embeddingGenerator;
         _semanticCache = semanticCache;
@@ -39,6 +41,7 @@ public sealed class RagOrchestratorService
         _modelInfo = modelInfo;
         _retrievalOptions = retrievalOptions ?? new RetrievalOptions();
         _queryLogRepository = queryLogRepository;
+        _queryRewriter = queryRewriter;
     }
 
     public async IAsyncEnumerable<RagStreamEvent> StreamAnswerAsync(
@@ -76,6 +79,31 @@ public sealed class RagOrchestratorService
         int effectiveTopK = request.TopK ?? _retrievalOptions.DefaultTopK;
         (Guid? parsedDocId, _) = HybridSearchService.ResolveDocumentFilter(request.DocumentFilter);
 
+        // 1.5. Opsiyonel Conversational Query Rewriting (yalnızca sohbet geçmişi varsa çalışır)
+        string effectiveQuestion = question;
+        string? rewrittenQuery = null;
+
+        if (_queryRewriter is not null && request.History is { Count: > 0 })
+        {
+            using Activity? rewriteSpan = DocuPulseTelemetry.ActivitySource.StartActivity("rag.query.rewrite");
+            rewriteSpan?.SetTag("rag.history_turns", request.History.Count);
+
+            string rewritten = await _queryRewriter.RewriteAsync(question, request.History, cancellationToken);
+            bool didRewrite = !string.Equals(rewritten, question, StringComparison.OrdinalIgnoreCase);
+
+            rewriteSpan?.SetTag("rag.query_rewritten", didRewrite);
+            rootSpan?.SetTag("rag.query_rewritten", didRewrite);
+
+            if (!string.IsNullOrWhiteSpace(rewritten))
+            {
+                effectiveQuestion = rewritten;
+                if (didRewrite)
+                {
+                    rewrittenQuery = rewritten;
+                }
+            }
+        }
+
         // 2. Span 1: 768 boyutlu soru embedding üretimi
         ReadOnlyMemory<float> queryVector;
         using (Activity? embedSpan = DocuPulseTelemetry.ActivitySource.StartActivity("rag.embedding.generate"))
@@ -84,7 +112,7 @@ public sealed class RagOrchestratorService
             embedSpan?.SetTag("ai.vector_dimensions", _modelInfo.VectorDimensions);
 
             GeneratedEmbeddings<Embedding<float>> embeddings = await _embeddingGenerator.GenerateAsync(
-                [question],
+                [effectiveQuestion],
                 cancellationToken: cancellationToken);
 
             queryVector = embeddings[0].Vector;
@@ -131,7 +159,7 @@ public sealed class RagOrchestratorService
             {
                 TraceId = traceId,
                 SourceChannel = QueryChannel.Api,
-                UserQuery = question,
+                UserQuery = effectiveQuestion,
                 DocumentFilter = parsedDocId,
                 TagFilter = request.TagFilter,
                 CacheHit = true,
@@ -156,7 +184,8 @@ public sealed class RagOrchestratorService
                 TraceId: traceId,
                 Model: _modelInfo.ChatModel,
                 PromptTokens: 0,
-                CompletionTokens: 0));
+                CompletionTokens: 0,
+                RewrittenQuery: rewrittenQuery));
             yield break;
         }
 
@@ -172,7 +201,7 @@ public sealed class RagOrchestratorService
             searchSpan?.SetTag("retrieval.top_k", effectiveTopK);
 
             searchResult = await _searchService.SearchWithEmbeddingAsync(
-                queryText: question,
+                queryText: effectiveQuestion,
                 queryEmbedding: queryVector,
                 topK: effectiveTopK,
                 documentFilter: request.DocumentFilter,
@@ -218,7 +247,7 @@ public sealed class RagOrchestratorService
             {
                 TraceId = traceId,
                 SourceChannel = QueryChannel.Api,
-                UserQuery = question,
+                UserQuery = effectiveQuestion,
                 DocumentFilter = parsedDocId,
                 TagFilter = request.TagFilter,
                 CacheHit = false,
@@ -242,12 +271,13 @@ public sealed class RagOrchestratorService
                 TraceId: traceId,
                 Model: _modelInfo.ChatModel,
                 PromptTokens: 0,
-                CompletionTokens: 0));
+                CompletionTokens: 0,
+                RewrittenQuery: rewrittenQuery));
             yield break;
         }
 
         // 6. XML karantina izolasyonlu prompt + Span 4: LLM Streaming
-        IReadOnlyList<ChatMessage> messages = RagPromptBuilder.BuildMessages(question, chunks);
+        IReadOnlyList<ChatMessage> messages = RagPromptBuilder.BuildMessages(effectiveQuestion, chunks);
         var chatOptions = new ChatOptions { Temperature = 0.1f };
 
         var fullAnswer = new StringBuilder();
@@ -359,7 +389,8 @@ public sealed class RagOrchestratorService
             TraceId: traceId,
             Model: _modelInfo.ChatModel,
             PromptTokens: promptTokens,
-            CompletionTokens: completionTokens));
+            CompletionTokens: completionTokens,
+            RewrittenQuery: rewrittenQuery));
     }
 
     private async Task TryWriteAuditLogAsync(RagQueryLog log, CancellationToken cancellationToken)

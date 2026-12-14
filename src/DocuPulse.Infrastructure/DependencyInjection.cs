@@ -99,6 +99,7 @@ public static class DependencyInjection
             sp.GetRequiredService<IHybridSearchRepository>(),
             sp.GetRequiredService<IAiModelInfo>(),
             sp.GetRequiredService<IOptions<RetrievalOptions>>().Value));
+        services.AddScoped<IQueryRewriter, ConversationalQueryRewriter>();
         services.AddScoped(sp => new RagOrchestratorService(
             sp.GetRequiredService<IEmbeddingGenerator<string, Embedding<float>>>(),
             sp.GetRequiredService<ISemanticCacheService>(),
@@ -106,7 +107,8 @@ public static class DependencyInjection
             sp.GetRequiredService<IChatClient>(),
             sp.GetRequiredService<IAiModelInfo>(),
             sp.GetRequiredService<IOptions<RetrievalOptions>>().Value,
-            sp.GetRequiredService<IRagQueryLogRepository>()));
+            sp.GetRequiredService<IRagQueryLogRepository>(),
+            sp.GetRequiredService<IQueryRewriter>()));
 
         return services;
     }

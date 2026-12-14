@@ -9,6 +9,7 @@
     activeDocument: null, // { id, fileName }
     pendingDeleteId: null,
     activeStreamController: null,
+    chatHistory: [], // [{ role: 'user' | 'assistant', content: string }]
     apiKey: localStorage.getItem(API_KEY_STORAGE) || ''
   };
 
@@ -671,6 +672,15 @@
         `
         : '';
 
+    const rewrittenHtml = meta.rewrittenQuery
+      ? `
+        <div class="tech-retrieved">
+          <span class="tech-retrieved-title">Bağlama göre yeniden yazılan sorgu:</span>
+          <span class="tech-retrieved-row">${escapeHtml(meta.rewrittenQuery)}</span>
+        </div>
+      `
+      : '';
+
     ui.techPanel.innerHTML = `
       <div class="tech-metrics-row">
         <span>${meta.cacheHit ? 'Cache HIT' : 'Cache MISS'}</span>
@@ -679,6 +689,7 @@
         <span>${escapeHtml(topRrf)}</span>
         ${traceBtn}
       </div>
+      ${rewrittenHtml}
       ${retrievedListHtml}
     `;
 
@@ -706,12 +717,19 @@
     el.stopBtn.classList.remove('hidden');
 
     const { topK, documentFilter, tagFilter } = currentFilters();
+    const historyToSend = state.chatHistory.slice(-6);
 
     try {
       const response = await fetch('/api/chat/stream', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ question: trimmed, topK, documentFilter, tagFilter }),
+        body: JSON.stringify({
+          question: trimmed,
+          topK,
+          documentFilter,
+          tagFilter,
+          history: historyToSend.length > 0 ? historyToSend : null
+        }),
         signal: controller.signal
       });
 
@@ -746,6 +764,16 @@
         ui.prose.innerHTML = fullText
           ? formatAnswerHtml(fullText)
           : '<span class="doc-empty">Yanıt üretilemedi.</span>';
+
+        if (fullText) {
+          state.chatHistory.push(
+            { role: 'user', content: trimmed },
+            { role: 'assistant', content: fullText }
+          );
+          if (state.chatHistory.length > 6) {
+            state.chatHistory = state.chatHistory.slice(-6);
+          }
+        }
       }
     } catch (err) {
       if (err.name === 'AbortError') {
@@ -985,6 +1013,7 @@
 
   el.newChatBtn.addEventListener('click', () => {
     state.activeStreamController?.abort();
+    state.chatHistory = [];
     el.messageList.innerHTML = '';
     el.emptyState.classList.remove('hidden');
     el.newChatBtn.classList.add('hidden');
